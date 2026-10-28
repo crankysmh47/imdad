@@ -1,19 +1,52 @@
 # Imdad
 
-[Open the hosted training demo](https://imdad-dispatch.vercel.app). The caller opens without a sign-in. Use `rawalpindi` or `islamabad` at a dispatcher desk. Crew members use their assigned unit ID. The shared demo passcode is `imdad`.
+**AI-assisted emergency dispatch and incident coordination system** designed for integration into emergency response desks (such as Rescue 1122 operations across Rawalpindi and Islamabad).
 
-Imdad is a training prototype for dispatch desks in Rawalpindi and Islamabad. A caller describes a fictional incident in Urdu and places a scene pin. The dispatcher reviews the report and approves a proposed response. The caller follows the test crew's status on a map and can open a simulated WhatsApp update.
+Imdad combines bilingual Urdu/English voice and text intake, AI-powered speech recognition and incident triage, map-first pin verification, OSRM route estimation, and real-time multi-role coordination across callers, dispatchers, and field crews.
 
-## Start here
+## Live Deployment
 
-- [Software requirements](docs/Imdad%20SRS.docx) covers the scope and acceptance scenarios.
-- [Project guide](docs/Imdad%20Project%20Guide.docx) covers data sources, decisions and the pitch.
-- [Parallel build plan](docs/BUILD.md) sets the current owners and milestones. It supersedes the ownership and integration seam on pages 6–7 of the Word project guide.
-- [Integration contract](contracts/v1.md) defines the shared HTTP and audio interface.
+- **Web Application (Vercel):** https://imdad-dispatch.vercel.app
+- **Backend API & WebSocket (Hugging Face Space):** https://hank47-imdad.hf.space
+- **Backend Health Check:** https://hank47-imdad.hf.space/api/v1/health
 
-## Run locally
+> [!NOTE]
+> The public deployment runs with seeded demonstration rosters (`rawalpindi` and `islamabad` desks, crew IDs such as `RWP-A1` / `RWP-A2` / `ISB-A2`) and simulated WhatsApp/agency notifications so evaluators can test the full workflow safely without triggering live emergency lines. Shared demo passcode: `imdad`.
 
-Use Python 3.11 or newer. From the repo root on Windows:
+## How AI & Dispatch Work Together
+
+1. **Multimodal Caller Intake (Urdu & English):** Callers report an incident by voice (live full-duplex WebSocket stream or recorded voice note), text, or scene photos, and place an incident pin on the map (or share live GPS).
+2. **Real-Time Urdu ASR (`Whisper Large V3`):** Spoken caller turns are streamed as 16 kHz mono PCM over `/api/v1/voice` and transcribed in real time using Groq `whisper-large-v3-turbo` (partials) and `whisper-large-v3` (final turns).
+3. **AI Incident Assessment (`Qwen 3.8 27B` / `GPT-OSS 120B`):** Final caller turns are analyzed by Groq (`qwen/qwen3.8-27b` primary, `openai/gpt-oss-120b` fallback) to extract structured incident tags, affected counts, hazard states (`injury`, `fire`, `trapped` as `reported`, `denied`, or `unknown`), landmark text, urgency, and **verbatim evidence quotes** linked to source turns.
+4. **Human-in-the-Loop Dispatch:** AI never dispatches autonomously. Dispatchers review the transcript, linked evidence quotes, and ranked unit candidates (via OSRM driving ETAs), confirm the scene pin, and approve or override unit assignments with an audit trail.
+5. **Field Crew & Citizen Live Tracking:** Assigned crews receive mobile turn-by-turn dispatch cards and update status (`acknowledge` → `depart` → `arrive` → `clear`). Callers track unit progress on a live map and receive a scoped tracking link / simulated WhatsApp update.
+
+## Screenshots
+
+### Overview & Role Portal
+![Imdad Landing Overview](docs/screenshots/01_landing_overview.png)
+
+### Civilian Incident Intake (Map-First + Voice & Text)
+![Civilian Incident Intake](docs/screenshots/03_civilian_intake_desktop.png)
+
+### Dispatcher Workstation (AI Evidence, Urdu Transcript & Map)
+![Dispatcher AI Evidence and Map](docs/screenshots/05_dispatcher_ai_evidence_en.png)
+
+### Citizen Live Incident Tracker
+![Citizen Live Incident Tracker](docs/screenshots/10_citizen_live_tracker_desktop.png)
+
+## Documentation
+
+- [System Architecture](docs/ARCHITECTURE.md) — End-to-end architecture, voice/AI pipeline, data model, and deployment topology.
+- [Architecture Decisions](docs/DECISIONS.md) — Key engineering and safety design choices.
+- [Integration Contract (`v1`)](contracts/v1.md) — Shared HTTP `/api/v1` and WebSocket `/api/v1/voice` specification.
+- [Walkthrough Guide](web/DEMO.md) — Step-by-step multi-role verification scenario.
+- [Benchmarks](backend/BENCHMARK_RESULTS.md) — Urdu ASR, LLM assessment, and OSRM latency measurements.
+- [Software Requirements](docs/Imdad%20SRS.docx) & [Project Guide](docs/Imdad%20Project%20Guide.docx) — Original specification and background.
+
+## Run Locally
+
+Use Python 3.11 or newer. From the repository root on Windows:
 
 ```powershell
 python -m venv .venv
@@ -21,17 +54,17 @@ python -m venv .venv
 .\.venv\Scripts\python run.py
 ```
 
-On macOS or Linux use `.venv/bin/python` in place of the Windows executable. Open http://127.0.0.1:8000 and choose **Run the 60-second demo**. Enter the fixture passcode `imdad`. The app serves the three role views and a demo API that uses scripted Urdu transcripts and an in-memory store.
+On macOS or Linux, use `.venv/bin/python`. Open `http://127.0.0.1:8000` and select **Run the 60-second demo** (passcode: `imdad`). This starts the three role views backed by the in-memory fixture API.
 
-For the live SQLite backend, copy `.env.example` to `.env` if needed and set `IMDAD_PASSCODE` and `GROQ_API_KEY`. Keep the key in the backend environment. Start the backend and frontend together with:
+For the live SQLite + AI backend, copy `.env.example` to `.env`, set `IMDAD_PASSCODE` and `GROQ_API_KEY` (or `GROQ_API_KEYS` for key rotation), and run:
 
 ```powershell
 .\.venv\Scripts\python run.py --live --port 8001
 ```
 
-Open http://127.0.0.1:8001. Use separate browser sessions for the caller, dispatcher and crew. Dispatcher IDs are `rawalpindi` and `islamabad`. Sign in as crew with the assigned unit ID. Follow the [Faizabad walkthrough](web/DEMO.md) for the spoken crash and fire escalation.
+Open `http://127.0.0.1:8001` in separate browser sessions for the caller, dispatcher (`rawalpindi` or `islamabad`), and crew (`RWP-A2`, `ISB-A2`, etc.).
 
-## Verify the app
+## Verify the App
 
 ```powershell
 .\.venv\Scripts\python checks/smoke.py
@@ -40,22 +73,18 @@ uv run --with httpx --with-requirements requirements.txt python checks/location.
 node --test web/tests/run_tests.mjs
 ```
 
-Use the [walkthrough](web/DEMO.md) for the browser checks. Agency integrations and WhatsApp are simulated in both modes.
+## Deploy Separately
 
-## Deploy separately
-
-Upload `Dockerfile`, `requirements.txt`, `run.py`, `location_support.py`, `backend/`, `mock/` and `web/data/gazetteer.json` to the Imdad Docker Space. Use [the Space card](deploy/space/README.md) as its root `README.md`. Set `IMDAD_PASSCODE` and the Groq credentials as Space secrets. Set `IMDAD_API_ONLY=1` and `IMDAD_FRONTEND_ORIGINS` to the allowed Vercel origins. Use `/api/v1/health` to check readiness. The default Docker filesystem is ephemeral on Spaces.
-
-Build and deploy the static frontend from the repository root with the Vercel CLI:
+- **Backend (Hugging Face Docker Space):** Upload `Dockerfile`, `requirements.txt`, `run.py`, `location_support.py`, `backend/`, `mock/`, and `web/data/gazetteer.json` using [the Space card](deploy/space/README.md) as `README.md`. Configure `IMDAD_PASSCODE` and `GROQ_API_KEY` / `GROQ_API_KEYS` as Space secrets, and set `IMDAD_API_ONLY=1` and `IMDAD_FRONTEND_ORIGINS` to your Vercel origin.
+- **Frontend (Vercel):** Stage and deploy the zero-build static frontend from the repository root:
 
 ```powershell
-$stage = node deploy/vercel.mjs https://your-space.hf.space
+$stage = node deploy/vercel.mjs https://hank47-imdad.hf.space
 vercel link --cwd $stage --project imdad-dispatch --yes
 vercel deploy --cwd $stage --prebuilt --prod --yes
 ```
 
-The browser connects to the configured backend for both HTTPS requests and voice WebSockets. The public frontend package contains the backend URL and static assets. For multiple Groq credentials, set the backend-only `GROQ_API_KEYS` secret to a comma-separated list. Credential rollover can recover from a rejected key. Rate-limit cooldowns apply across keys for the same Groq organization. The Docker image includes the Piper Pakistani Urdu Fasih model for readback. For native local synthesis, install `piper-tts==1.4.1` and set `IMDAD_URDU_VOICE` to the pinned model path with its matching JSON configuration alongside it.
+## External Libraries and Services
 
-## External libraries and services
-
-The app uses FastAPI and Uvicorn, Python's SQLite bindings, Groq for Whisper Large V3 and GPT-OSS 120B, and OSRM for driving estimates. The frontend uses Leaflet and MapLibre with OpenStreetMap data, OpenFreeMap and OpenMapTiles vector tiles, and a bundled Twin Cities atlas. See [frontend attributions](web/ATTRIBUTIONS.md) for licenses and service details.
+- **Backend & AI:** FastAPI, Uvicorn, SQLite, Groq (`whisper-large-v3`, `whisper-large-v3-turbo`, `qwen/qwen3.8-27b`, `openai/gpt-oss-120b`), Piper TTS (`ur_PK-fasih-medium` for Urdu readback), and OSRM for road routing.
+- **Frontend & Mapping:** Vanilla ES Modules (zero build step), Leaflet, MapLibre GL JS, OpenStreetMap data, OpenFreeMap/OpenMapTiles vector tiles, and a bundled Twin Cities offline atlas. See [frontend attributions](web/ATTRIBUTIONS.md).
