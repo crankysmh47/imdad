@@ -7,6 +7,8 @@ import os
 import sqlite3
 from urllib.request import Request, urlopen
 
+from backend.config import load_env_once
+
 CACHED_ROUTE_DATE = "2026-11-28"
 
 # Pre-seeded real OSRM queries from 2026-11-28 for Twin Cities demonstration endpoints.
@@ -68,6 +70,7 @@ DEMO_ROUTE_CACHE = [
 
 
 def _osrm_base() -> str:
+    load_env_once()
     return os.getenv("NIDA_OSRM_BASE", "https://router.project-osrm.org").strip().rstrip("/")
 
 

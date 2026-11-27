@@ -14,6 +14,8 @@ from uuid import uuid4
 
 from fastapi import HTTPException, Request
 
+from backend.config import load_env_once
+
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "nida_grid.sqlite3"
 DESKS = {"rawalpindi", "islamabad"}
 
@@ -71,7 +73,8 @@ CREATE TABLE IF NOT EXISTS cases (
     pin_confirmed INTEGER NOT NULL DEFAULT 0,
     witness_lon REAL,
     witness_lat REAL,
-    reconnect_requested INTEGER NOT NULL DEFAULT 0
+    reconnect_requested INTEGER NOT NULL DEFAULT 0,
+    linked_to TEXT
 );
 
 CREATE TABLE IF NOT EXISTS turns (
@@ -160,6 +163,7 @@ _INITIALIZED_PATHS: set[Path] = set()
 
 
 def get_db_path(db_path: str | Path | None = None) -> Path:
+    load_env_once()
     raw = db_path if db_path is not None else os.getenv("NIDA_DB_PATH")
     return Path(raw).resolve() if raw else DEFAULT_DB_PATH
 
@@ -177,10 +181,12 @@ def hash_token(token: str) -> str:
 
 
 def get_passcode() -> str:
+    load_env_once()
     return os.getenv("NIDA_PASSCODE", "nida-demo")
 
 
 def get_session_ttl_seconds() -> int:
+    load_env_once()
     return int(os.getenv("NIDA_SESSION_TTL_SECONDS", "7200"))
 
 
@@ -209,6 +215,9 @@ def init_db(db_path: str | Path | None = None, force: bool = False) -> Path:
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA_SQL)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(cases)").fetchall()}
+        if "linked_to" not in cols:
+            conn.execute("ALTER TABLE cases ADD COLUMN linked_to TEXT")
         conn.executemany(
             "INSERT OR IGNORE INTO units (unit_id, desk, capability, start_lon, start_lat, state) VALUES (?, ?, ?, ?, ?, ?)",
             SEED_UNITS,
