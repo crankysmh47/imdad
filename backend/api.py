@@ -1,14 +1,19 @@
-"""Live Nida-Grid backend API implementing contracts/v1.md."""
+"""Live Nida-Grid backend API implementing contracts/v1.md plus R17/R18 follow-ons."""
 
 from __future__ import annotations
 
 import json
+import math
+import os
 import sqlite3
+import threading
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket
 
-from backend.assess import assess_turns
+from backend.assess import assess_turns, warmup_llm
+from backend.config import load_env_once
 from backend.db import (
     DESKS,
     actor_for_request,
@@ -32,7 +37,7 @@ from backend.db import (
 )
 from backend.routing import fetch_route, rank_candidates
 from backend.simulations import incoming_call, sample_catalog, send_assignment, whatsapp_tracking
-from backend.voice import handle_voice
+from backend.voice import handle_voice, warmup_asr
 
 router = APIRouter(prefix="/api/v1")
 
@@ -57,19 +62,63 @@ def _parse_point(value) -> list[float] | None:
     return [float(value[0]), float(value[1])]
 
 
+def _haversine_meters(a: list[float], b: list[float]) -> float:
+    r = 6_371_000.0
+    lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    dlon = lon2 - lon1
+    dlat = lat2 - lat1
+    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(h))
+
+
+def _possible_duplicates(conn: sqlite3.Connection, case_row: sqlite3.Row) -> list[dict]:
+    if case_row["pin_lon"] is None or case_row["linked_to"] is not None:
+        return []
+    pin = [case_row["pin_lon"], case_row["pin_lat"]]
+    base_time = datetime.fromisoformat(case_row["created_at"])
+    rows = conn.execute(
+        """
+        SELECT c.* FROM cases c
+        WHERE c.desk = ? AND c.case_id != ? AND c.linked_to IS NULL
+          AND c.status NOT IN ('closed', 'referred')
+          AND c.pin_lon IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.case_id = c.case_id)
+        """,
+        (case_row["desk"], case_row["case_id"]),
+    ).fetchall()
+    matches = []
+    for r in rows:
+        delta = abs(datetime.fromisoformat(r["created_at"]) - base_time)
+        if delta > timedelta(minutes=30):
+            continue
+        dist = _haversine_meters(pin, [r["pin_lon"], r["pin_lat"]])
+        if dist <= 500.0:
+            matches.append({"case_id": r["case_id"], "distance_meters": round(dist, 1), "status": r["status"]})
+    matches.sort(key=lambda m: m["distance_meters"])
+    return matches
+
+
 def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dict) -> dict:
     case_id = case_row["case_id"]
-    pin = [case_row["pin_lon"], case_row["pin_lat"]] if case_row["pin_lon"] is not None else None
+    linked_primary = case_row["linked_to"]
+    shared_case_id = linked_primary or case_id
+    shared_row = (
+        conn.execute("SELECT * FROM cases WHERE case_id = ?", (shared_case_id,)).fetchone()
+        if linked_primary
+        else case_row
+    ) or case_row
+
+    pin = [shared_row["pin_lon"], shared_row["pin_lat"]] if shared_row["pin_lon"] is not None else None
     witness_pin = [case_row["witness_lon"], case_row["witness_lat"]] if case_row["witness_lon"] is not None else None
     assignment_rows = conn.execute(
         "SELECT * FROM assignments WHERE case_id = ? ORDER BY rowid ASC",
-        (case_id,),
+        (shared_case_id,),
     ).fetchall()
 
     role = actor["role"]
     if role == "dispatcher":
         candidates = []
-        if case_row["pin_confirmed"] and pin is not None and case_row["status"] not in ("closed", "referred"):
+        if shared_row["pin_confirmed"] and pin is not None and shared_row["status"] not in ("closed", "referred"):
             eligible_rows = conn.execute(
                 """
                 SELECT u.* FROM units u
@@ -79,7 +128,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
                       WHERE a.unit_id = u.unit_id AND a.status NOT IN ('cleared', 'declined')
                   )
                 """,
-                (case_row["desk"],),
+                (shared_row["desk"],),
             ).fetchall()
             candidates = rank_candidates(conn, [dict(r) for r in eligible_rows], pin)
 
@@ -91,16 +140,23 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             {"type": r["type"], "at": r["at"], "actor": r["actor"], "detail": json.loads(r["detail_json"])}
             for r in event_rows
         ]
+        linked_children = [
+            r["case_id"]
+            for r in conn.execute("SELECT case_id FROM cases WHERE linked_to = ? ORDER BY created_at ASC", (case_id,)).fetchall()
+        ]
         return {
             "case_id": case_id,
             "desk": case_row["desk"],
-            "status": case_row["status"],
+            "status": shared_row["status"],
             "created_at": case_row["created_at"],
             "updated_at": case_row["updated_at"],
-            "pin": pin,
+            "pin": [case_row["pin_lon"], case_row["pin_lat"]] if case_row["pin_lon"] is not None else None,
             "pin_confirmed": bool(case_row["pin_confirmed"]),
             "witness_pin": witness_pin,
             "reconnect_requested": bool(case_row["reconnect_requested"]),
+            "linked_to": linked_primary,
+            "linked_cases": linked_children,
+            "possible_duplicates": _possible_duplicates(conn, case_row),
             "turns": get_turns(conn, case_id),
             "assessment": get_latest_assessment(conn, case_id),
             "candidates": candidates,
@@ -112,15 +168,15 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
     view = {
         "case_id": case_id,
         "desk": case_row["desk"],
-        "status": case_row["status"],
+        "status": shared_row["status"],
         "created_at": case_row["created_at"],
-        "updated_at": case_row["updated_at"],
+        "updated_at": shared_row["updated_at"],
         "pin": pin,
-        "pin_confirmed": bool(case_row["pin_confirmed"]),
+        "pin_confirmed": bool(shared_row["pin_confirmed"]),
         "assignments": [format_assignment(r, include_private=False) for r in assignment_rows],
     }
     if role == "caller":
-        wa_row = conn.execute("SELECT * FROM whatsapp_previews WHERE case_id = ?", (case_id,)).fetchone()
+        wa_row = conn.execute("SELECT * FROM whatsapp_previews WHERE case_id = ?", (shared_case_id,)).fetchone()
         wa_preview = None
         if wa_row:
             wa_preview = {
@@ -137,6 +193,13 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
     return view
 
 
+@router.on_event("startup")
+def _startup_warmup() -> None:
+    load_env_once()
+    if os.getenv("NIDA_WARMUP_ON_STARTUP") == "1":
+        threading.Thread(target=lambda: (warmup_asr(), warmup_llm()), daemon=True).start()
+
+
 @router.get("/health")
 def health():
     try:
@@ -150,6 +213,71 @@ def health():
 @router.get("/simulations")
 def simulations():
     return sample_catalog()
+
+
+@router.get("/handover")
+def shift_handover(request: Request):
+    """R18 follow-on: derive open-case handover summary from existing events and assignments."""
+    with db_conn() as conn:
+        actor = actor_for_request(conn, request, "dispatcher")
+        open_cases = conn.execute(
+            """
+            SELECT * FROM cases
+            WHERE desk = ? AND status NOT IN ('closed', 'referred') AND linked_to IS NULL
+            ORDER BY updated_at DESC
+            """,
+            (actor["desk"],),
+        ).fetchall()
+        items = []
+        for c in open_cases:
+            cid = c["case_id"]
+            last_ev = conn.execute(
+                "SELECT type, at, actor, detail_json FROM events WHERE case_id = ? ORDER BY id DESC LIMIT 1",
+                (cid,),
+            ).fetchone()
+            turns = get_turns(conn, cid)
+            latest_assess = get_latest_assessment(conn, cid)
+            active_assigns = conn.execute(
+                "SELECT capability, status, unit_id FROM assignments WHERE case_id = ? AND episode = ? AND status NOT IN ('cleared', 'declined')",
+                (cid, c["episode"]),
+            ).fetchall()
+            declined_count = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM assignments WHERE case_id = ? AND episode = ? AND status = 'declined'",
+                    (cid, c["episode"]),
+                ).fetchone()[0]
+            )
+            unresolved = []
+            if not c["pin_confirmed"]:
+                unresolved.append("unconfirmed_pin")
+            if c["reconnect_requested"]:
+                unresolved.append("reconnect_requested")
+            if declined_count:
+                unresolved.append("declined_unit")
+            caller_seqs = [t["seq"] for t in turns if t["role"] == "caller"]
+            if caller_seqs and (latest_assess is None or caller_seqs[-1] > latest_assess["through_seq"]):
+                unresolved.append("unreviewed_turns")
+            if latest_assess and latest_assess["action"] != "suggest_dispatch":
+                unresolved.append(latest_assess["action"])
+
+            assigned_caps = {a["capability"] for a in active_assigns}
+            pending_resources = [
+                r for r in (latest_assess or {}).get("resources", []) if r not in assigned_caps
+            ]
+            items.append({
+                "case_id": cid,
+                "status": c["status"],
+                "updated_at": c["updated_at"],
+                "last_action": {
+                    "type": last_ev["type"],
+                    "at": last_ev["at"],
+                    "actor": last_ev["actor"],
+                } if last_ev else None,
+                "unresolved_questions": unresolved,
+                "pending_resources": pending_resources,
+                "active_assignments": [dict(a) for a in active_assigns],
+            })
+        return {"desk": actor["desk"], "open_cases": items}
 
 
 @router.post("/session")
@@ -195,8 +323,8 @@ def create_case(data: dict):
         with immediate_tx(conn):
             conn.execute(
                 """
-                INSERT INTO cases (case_id, desk, status, episode, created_at, updated_at, pin_lon, pin_lat, pin_confirmed, witness_lon, witness_lat, reconnect_requested)
-                VALUES (?, ?, 'received', 1, ?, ?, ?, ?, 0, ?, ?, 0)
+                INSERT INTO cases (case_id, desk, status, episode, created_at, updated_at, pin_lon, pin_lat, pin_confirmed, witness_lon, witness_lat, reconnect_requested, linked_to)
+                VALUES (?, ?, 'received', 1, ?, ?, ?, ?, 0, ?, ?, 0, NULL)
                 """,
                 (
                     case_id,
@@ -238,6 +366,8 @@ def get_case(case_id: str, request: Request):
 
 
 def _prepare_approve(conn: sqlite3.Connection, case_row: sqlite3.Row, data: dict) -> tuple[str, str, int | None, str | None, int | None, str, dict | None]:
+    if case_row["linked_to"] is not None:
+        raise HTTPException(409, "Approve units on the primary linked case instead.")
     if case_row["status"] in ("closed", "referred"):
         raise HTTPException(409, "Reopen the case first.")
     if not case_row["pin_confirmed"] or case_row["pin_lon"] is None:
@@ -294,7 +424,7 @@ def case_action(case_id: str, data: dict, request: Request):
                 case_row = pick_case_row(conn, case_id, actor)
                 if check_idempotency(conn, actor["actor_key"], case_id, action_id, data):
                     return _build_case_view(conn, case_row, actor)
-                if case_row["status"] in ("closed", "referred") or not case_row["pin_confirmed"]:
+                if case_row["status"] in ("closed", "referred") or not case_row["pin_confirmed"] or case_row["linked_to"] is not None:
                     raise HTTPException(409, "Case cannot be assigned in its current state.")
 
                 unit = conn.execute("SELECT * FROM units WHERE unit_id = ?", (unit_id,)).fetchone()
@@ -409,6 +539,27 @@ def case_action(case_id: str, data: dict, request: Request):
                     save_assessment(conn, case_id, result)
             elif action == "request_reconnect":
                 conn.execute("UPDATE cases SET reconnect_requested = 1 WHERE case_id = ?", (case_id,))
+            elif action == "link_case":
+                witness_case_id = _require_text(data.get("witness_case_id"))
+                if case_row["linked_to"] is not None or witness_case_id == case_id:
+                    raise HTTPException(409, "Cannot link onto a secondary case or self.")
+                witness_row = pick_case_row(conn, witness_case_id, actor)
+                if witness_row["linked_to"] is not None:
+                    raise HTTPException(409, "Witness report is already linked.")
+                if conn.execute("SELECT 1 FROM assignments WHERE case_id = ? LIMIT 1", (witness_case_id,)).fetchone():
+                    raise HTTPException(409, "Cannot auto-merge a case with existing assignments.")
+                conn.execute("UPDATE cases SET linked_to = ? WHERE case_id = ?", (case_id, witness_case_id))
+                max_seq = int(
+                    conn.execute("SELECT COALESCE(MAX(seq), 0) FROM turns WHERE case_id = ?", (case_id,)).fetchone()[0]
+                )
+                for wt in get_turns(conn, witness_case_id):
+                    if wt["role"] == "caller":
+                        max_seq += 1
+                        conn.execute(
+                            "INSERT INTO turns (case_id, seq, role, source, text, start_ms, end_ms, created_at) VALUES (?, ?, 'caller', ?, ?, ?, ?, ?)",
+                            (case_id, max_seq, wt["source"], wt["text"], wt["start_ms"], wt["end_ms"], stamp()),
+                        )
+                append_event(conn, witness_case_id, "linked", actor["role"], {"primary_case_id": case_id})
             elif action in ("close", "refer", "reopen"):
                 _require_text(data.get("reason"))
                 if action == "reopen" and status not in ("closed", "referred"):
@@ -430,7 +581,10 @@ def case_action(case_id: str, data: dict, request: Request):
             else:
                 raise HTTPException(422, "Unknown case action.")
 
-            append_event(conn, case_id, action, actor["role"], {"reason": data.get("reason")})
+            event_detail = {"reason": data.get("reason")}
+            if action == "link_case":
+                event_detail["witness_case_id"] = data.get("witness_case_id")
+            append_event(conn, case_id, action, actor["role"], event_detail)
             record_idempotency(conn, actor["actor_key"], case_id, action_id, data)
             updated = pick_case_row(conn, case_id, actor)
         return _build_case_view(conn, updated, actor)
