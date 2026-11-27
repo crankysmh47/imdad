@@ -199,7 +199,44 @@ def main() -> None:
         try:
             persisted = http_json(base2, f"/api/v1/cases/{t8_id}", token=desk_token)
             assert persisted["status"] == "under_review" and len(persisted["events"]) >= 5
-            print("OK [7/7] Restart persistence and F59-F66 simulation catalog verified")
+            print("OK [7/8] Restart persistence and F59-F66 simulation catalog verified")
+
+            # 8. T10 follow-ons: R17 duplicate-call linking & R18 shift handover
+            w1 = http_json(base2, "/api/v1/cases", "POST", body={
+                "desk": "rawalpindi",
+                "pin": [73.08694, 33.66444],
+                "witness_pin": [73.08500, 33.66350],
+                "text": "فیض آباد پل کے قریب گاڑی ٹکرائی ہے۔",
+            })
+            w2 = http_json(base2, "/api/v1/cases", "POST", body={
+                "desk": "rawalpindi",
+                "pin": [73.08720, 33.66460],
+                "witness_pin": [73.08900, 33.66600],
+                "text": "جی ہاں ایک شخص زخمی بھی ہے۔",
+            })
+            op1_tok = http_json(base2, "/api/v1/session", "POST", body={"role": "dispatcher", "id": "rwp-op1", "passcode": "live-test-pass"})["token"]
+            w1_view = http_json(base2, f"/api/v1/cases/{w1['case_id']}", token=op1_tok)
+            assert any(d["case_id"] == w2["case_id"] for d in w1_view["possible_duplicates"]), w1_view
+
+            http_json(base2, f"/api/v1/cases/{w1['case_id']}/actions", "POST", token=op1_tok, body={
+                "action": "confirm_pin", "action_id": str(uuid4()),
+            })
+            linked_view = http_json(base2, f"/api/v1/cases/{w1['case_id']}/actions", "POST", token=op1_tok, body={
+                "action": "link_case", "action_id": str(uuid4()), "witness_case_id": w2["case_id"],
+            })
+            assert w2["case_id"] in linked_view["linked_cases"] and len(linked_view["turns"]) == 2
+            w2_caller_view = http_json(base2, f"/api/v1/cases/{w2['case_id']}", token=w2["caller_token"])
+            assert w2_caller_view["case_id"] == w2["case_id"]
+            assert w2_caller_view["witness_pin"] == [73.08900, 33.66600]
+            assert w2_caller_view["pin_confirmed"] is True
+
+            # R18 shift handover from rwp-op1 to rwp-op2
+            op2_tok = http_json(base2, "/api/v1/session", "POST", body={"role": "dispatcher", "id": "rwp-op2", "passcode": "live-test-pass"})["token"]
+            handover = http_json(base2, "/api/v1/handover", token=op2_tok)
+            assert handover["desk"] == "rawalpindi"
+            assert any(item["case_id"] == w1["case_id"] for item in handover["open_cases"])
+            assert all(item["case_id"] != w2["case_id"] for item in handover["open_cases"])
+            print("OK [8/8] R17 duplicate-call linking and R18 shift handover verified")
         finally:
             _stop_live_server(server2, thread2)
 
