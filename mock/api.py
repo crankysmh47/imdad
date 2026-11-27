@@ -1,0 +1,417 @@
+"""Local in-memory contract fixture. All decisions and road estimates are scripted."""
+
+from datetime import datetime, timedelta, timezone
+from secrets import token_urlsafe
+from urllib.parse import urlencode
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+
+router = APIRouter(prefix="/api/v1")
+cases, tokens, assignments, actions, peers = {}, {}, {}, {}, {}
+desks = {"rawalpindi": ("RWP", 73.0670, 33.6247), "islamabad": ("ISB", 73.0695, 33.6991)}
+units = {}
+for desk, (prefix, lon, lat) in desks.items():
+    for i, (suffix, capability, eta) in enumerate([
+        ("A1", "ambulance", 360), ("A2", "ambulance", 270), ("A3", "ambulance", 180),
+        ("F1", "fire", 420), ("R1", "rescue", 480)
+    ]):
+        units[f"{prefix}-{suffix}"] = {
+            "desk": desk, "capability": capability, "eta_seconds": eta,
+            "start": [round(lon + i * 0.001, 6), lat],
+            "busy": suffix == "A3", "source": "fixture"
+        }
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def stamp():
+    return now().isoformat()
+
+
+def issue(role, **scope):
+    token = token_urlsafe(24)
+    tokens[token] = {"role": role, "expires": now() + timedelta(hours=2), **scope}
+    return token
+
+
+def identity(token, *roles):
+    actor = tokens.get(token)
+    if not actor or actor["expires"] <= now():
+        raise HTTPException(401, "Session expired or missing.")
+    if actor["role"] not in roles:
+        raise HTTPException(403, "This role cannot take that action.")
+    return actor
+
+
+def actor_for(request, *roles):
+    bearer = request.headers.get("authorization", "")
+    return identity(bearer.removeprefix("Bearer ") if bearer.startswith("Bearer ") else "", *roles)
+
+
+def pick_case(case_id, actor):
+    case = cases.get(case_id)
+    if actor["role"] == "dispatcher":
+        if case and case["desk"] != actor["desk"]:
+            raise HTTPException(403, "Case belongs to another desk.")
+    elif actor["case_id"] != case_id:
+        raise HTTPException(403, "Link belongs to another case.")
+    if not case:
+        raise HTTPException(404, "Case unavailable.")
+    return case
+
+
+def point(value):
+    if value is None:
+        return None
+    if not (isinstance(value, list) and len(value) == 2
+            and all(type(n) in (int, float) for n in value)
+            and -180 <= value[0] <= 180 and -90 <= value[1] <= 90):
+        raise HTTPException(422, "Supply [longitude, latitude].")
+    return value
+
+
+def require_text(value):
+    if not isinstance(value, str) or not value.strip():
+        raise HTTPException(422, "Text is required.")
+    return value.strip()
+
+
+def event(case, kind, role, **detail):
+    at = stamp()
+    case["updated_at"] = at
+    case["events"].append({"type": kind, "at": at, "actor": role, "detail": detail})
+
+
+def add_turn(case, text, source):
+    turn = {"seq": len(case["turns"]) + 1, "role": "caller", "source": source, "text": text,
+            "start_ms": 0 if source == "voice" else None,
+            "end_ms": 1000 if source == "voice" else None}
+    case["turns"].append(turn)
+    event(case, "final_turn", "caller", seq=turn["seq"])
+    if case["assessment"] is None:
+        assess(case)
+    return turn
+
+
+CRASH = "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔"
+FIRE = "اب گاڑی میں آگ لگ گئی ہے۔"
+
+
+def assess(case):
+    turns = case["turns"]
+    if not turns:
+        return
+    revision = 1 + (case["assessment"] or {}).get("revision", 0)
+    tags, resources, evidence = [], [], []
+    hazards = dict.fromkeys(("injury", "fire", "trapped"), "unknown")
+    affected = None
+    crash = next((t for t in turns if "ٹکرائی" in t["text"]
+                  or "crash" in t["text"].lower()), None)
+    if crash:
+        tags.append("crash")
+        resources.append("ambulance")
+        evidence.append({"field": "tags.crash", "seq": crash["seq"], "quote": crash["text"]})
+        if "ایک شخص زخمی" in crash["text"]:
+            hazards["injury"], affected = "reported", 1
+            for field in ("affected", "hazards.injury"):
+                evidence.append({"field": field, "seq": crash["seq"], "quote": "ایک شخص زخمی"})
+    fire = next((t for t in reversed(turns) if "آگ" in t["text"]), None)
+    if fire:
+        hazards["fire"] = "denied" if "نہیں" in fire["text"] else "reported"
+        evidence.append({"field": "hazards.fire", "seq": fire["seq"], "quote": fire["text"]})
+        if hazards["fire"] == "reported":
+            tags.append("fire")
+            resources.append("fire")
+            evidence.append({"field": "tags.fire", "seq": fire["seq"], "quote": fire["text"]})
+    case["assessment"] = {
+        "revision": revision, "through_seq": turns[-1]["seq"], "tags": tags,
+        "place_text": None, "affected": affected, "hazards": hazards,
+        "action": "suggest_dispatch" if resources else "clarify",
+        "urgency": "prompt_review" if resources else "unknown",
+        "resources": resources, "rules": ["fixture_" + tag for tag in tags], "evidence": evidence
+    }
+    event(case, "assessment", "system", revision=revision)
+
+
+def available(unit_id):
+    return not units[unit_id]["busy"] and not any(
+        a["unit_id"] == unit_id and a["status"] not in {"cleared", "declined"}
+        for a in assignments.values()
+    )
+
+
+def candidates(case):
+    if not case["pin_confirmed"] or case["status"] in {"closed", "referred"}:
+        return []
+    return [
+        {"unit_id": unit_id, **{k: unit[k] for k in ("capability", "start", "eta_seconds", "source")}}
+        for unit_id, unit in sorted(units.items(), key=lambda entry: (entry[1]["eta_seconds"], entry[0]))
+        if unit["desk"] == case["desk"] and available(unit_id)
+    ]
+
+
+def view(case, actor):
+    public = {"case_id", "desk", "status", "created_at", "updated_at", "pin", "pin_confirmed"}
+    if actor["role"] == "dispatcher":
+        return {**case, "candidates": candidates(case), "assignments": case["assignments"],
+                "whatsapp_preview": None}
+    if actor["role"] == "caller":
+        public |= {"witness_pin", "reconnect_requested", "whatsapp_preview"}
+    return {
+        **{k: v for k, v in case.items() if k in public},
+        "assignments": [{k: v for k, v in a.items() if k not in {"hazards", "dispatch_receipt_id"}}
+                        for a in case["assignments"]]
+    }
+
+
+def log_key(request, resource, data):
+    key = (request.headers.get("authorization"), resource, require_text(data.get("action_id")))
+    prior = actions.get(key)
+    if prior is not None and prior != data:
+        raise HTTPException(409, "Action ID already used with a different payload.")
+    return key
+
+
+@router.get("/health")
+def health():
+    return {"mode": "fixture", "ready": True}
+
+
+@router.post("/session")
+def sign_in(data: dict):
+    role, name = data.get("role"), data.get("id")
+    if data.get("passcode") != "fixture" or not isinstance(name, str):
+        raise HTTPException(401, "Incorrect fixture credentials.")
+    if role == "dispatcher" and name in desks:
+        desk, unit_id = name, None
+    elif role == "crew" and name in units:
+        desk, unit_id = units[name]["desk"], name
+    else:
+        raise HTTPException(401, "Incorrect fixture credentials.")
+    return {"role": role, "desk": desk, "unit_id": unit_id,
+            "token": issue(role, desk=desk, unit_id=unit_id)}
+
+
+@router.post("/cases")
+def create_case(data: dict):
+    desk = require_text(data.get("desk"))
+    if desk not in desks:
+        raise HTTPException(422, "Choose Rawalpindi or Islamabad.")
+    report = data.get("text")
+    if report is not None:
+        report = require_text(report)
+    case_id = "NG-" + uuid4().hex[:12]
+    case = {
+        "case_id": case_id, "desk": desk, "status": "received",
+        "created_at": stamp(), "updated_at": stamp(),
+        "pin": point(data.get("pin")), "witness_pin": point(data.get("witness_pin")),
+        "pin_confirmed": False, "reconnect_requested": False, "turns": [],
+        "assessment": None, "assignments": [], "events": [], "whatsapp_preview": None
+    }
+    cases[case_id] = case
+    event(case, "received", "caller", call_receipt_id="demo-call-" + case_id)
+    if report:
+        add_turn(case, report, "text")
+    return {"case_id": case_id, "caller_token": issue("caller", case_id=case_id)}
+
+
+@router.get("/cases")
+def list_cases(request: Request):
+    actor = actor_for(request, "dispatcher")
+    return {"cases": [{k: case[k] for k in ("case_id", "desk", "status", "created_at")}
+                      for case in cases.values() if case["desk"] == actor["desk"]]}
+
+
+@router.get("/cases/{case_id}")
+def get_case(case_id: str, request: Request):
+    actor = actor_for(request, "caller", "tracking", "dispatcher")
+    return view(pick_case(case_id, actor), actor)
+
+
+def approve(case, data):
+    name = require_text(data.get("unit_id"))
+    options = {c["unit_id"]: c for c in candidates(case)}
+    if name not in options or options[name]["capability"] != data.get("capability"):
+        raise HTTPException(409, "Unit is ineligible or no longer available.")
+    selected = options[name]
+    assessment = case["assessment"] or {}
+    revision = data.get("revision")
+    if revision is None:
+        require_text(data.get("reason"))
+    elif revision != assessment.get("revision"):
+        raise HTTPException(409, "Review the latest assessment before approval.")
+    elif selected["capability"] not in assessment["resources"]:
+        require_text(data.get("reason"))
+
+    assignment_id = "demo-" + uuid4().hex
+    assignment = {
+        **selected, "assignment_id": assignment_id, "case_id": case["case_id"],
+        "status": "assigned", "pin": case["pin"], "updated_at": stamp(),
+        "route": {"type": "LineString", "coordinates": [selected["start"], case["pin"]]},
+        "hazards": assessment.get("hazards") or dict.fromkeys(("injury", "fire", "trapped"), "unknown"), "dispatch_receipt_id": "demo-dispatch-" + assignment_id
+    }
+    assignments[assignment_id] = assignment
+    case["assignments"].append(assignment)
+    if case["status"] not in {"arrived", "en_route"}:
+        case["status"] = "assigned"
+    if case["whatsapp_preview"] is None:
+        token = issue("tracking", case_id=case["case_id"])
+        query = urlencode({"track": token, "case": case["case_id"]})
+        case["whatsapp_preview"] = {
+            "receipt_id": "demo-wa-" + case["case_id"], "simulated": True,
+            "case_id": case["case_id"], "text": "Demo unit assigned. Open your case for updates.",
+            "tracking_path": "/?" + query + "#caller", "expires_at": tokens[token]["expires"].isoformat()
+        }
+    event(case, "approved", "dispatcher", assignment_id=assignment_id, revision=revision, reason=data.get("reason"))
+
+
+@router.post("/cases/{case_id}/actions")
+def case_action(case_id: str, data: dict, request: Request):
+    actor = actor_for(request, "dispatcher", "caller")
+    case = pick_case(case_id, actor)
+    action = require_text(data.get("action"))
+    if (action == "set_pin") != (actor["role"] == "caller"):
+        raise HTTPException(403, "This action belongs to the other role.")
+    key = log_key(request, case_id, data)
+    if key in actions:
+        return view(case, actor)
+    status = case["status"]
+    if status in {"closed", "referred"} and action != "reopen":
+        raise HTTPException(409, "Reopen the case first.")
+    if action == "set_pin":
+        if case["assignments"]:
+            raise HTTPException(409, "The pin is locked after assignment.")
+        if data.get("pin") is None:
+            raise HTTPException(422, "Supply [longitude, latitude].")
+        case["pin"] = point(data.get("pin"))
+        case["pin_confirmed"] = False
+        if "witness_pin" in data:
+            case["witness_pin"] = point(data["witness_pin"])
+    elif action == "open_review":
+        if status == "received":
+            case["status"] = "under_review"
+    elif action == "confirm_pin":
+        if case["pin"] is None:
+            raise HTTPException(409, "Wait for the caller to place a pin.")
+        case["pin_confirmed"] = True
+        if status == "received":
+            case["status"] = "under_review"
+    elif action == "review_new_info":
+        assess(case)
+    elif action == "request_reconnect":
+        case["reconnect_requested"] = True
+    elif action == "approve":
+        approve(case, data)
+    elif action in {"close", "refer", "reopen"}:
+        require_text(data.get("reason"))
+        if action == "reopen" and status not in {"closed", "referred"}:
+            raise HTTPException(409, "Only a closed or referred case can reopen.")
+        if any(a["status"] not in {"cleared", "declined"} for a in case["assignments"]):
+            raise HTTPException(409, "Clear the outstanding assignments first.")
+        case["status"] = {"close": "closed", "refer": "referred", "reopen": "under_review"}[action]
+    else:
+        raise HTTPException(422, "Unknown case action.")
+    if action != "approve":
+        event(case, action, actor["role"], reason=data.get("reason"))
+    actions[key] = data
+    return view(case, actor)
+
+
+@router.get("/crew/assignments")
+def crew_inbox(request: Request):
+    actor = actor_for(request, "crew")
+    return {"assignments": [a for a in assignments.values() if a["unit_id"] == actor["unit_id"]]}
+
+
+@router.post("/crew/assignments/{assignment_id}/actions")
+def crew_action(assignment_id: str, data: dict, request: Request):
+    actor = actor_for(request, "crew")
+    a = assignments.get(assignment_id)
+    if not a or a["unit_id"] != actor["unit_id"]:
+        raise HTTPException(403, "Assignment belongs to another crew.")
+    key = log_key(request, assignment_id, data)
+    if key in actions:
+        return a
+    transitions = {
+        "acknowledge": ("assigned", "acknowledged"), "decline": ("assigned", "declined"),
+        "depart": ("acknowledged", "en_route"), "arrive": ("en_route", "arrived"),
+        "clear": ("arrived", "cleared")
+    }
+    action = require_text(data.get("action"))
+    if action not in transitions:
+        raise HTTPException(422, "Unknown crew action.")
+    before, after = transitions[action]
+    if a["status"] != before:
+        raise HTTPException(409, "This crew status transition is unavailable.")
+    a["status"], a["updated_at"] = after, stamp()
+    case = cases[a["case_id"]]
+    reached = {item["status"] for item in case["assignments"]}
+    if "arrived" in reached or "cleared" in reached:
+        case["status"] = "arrived"
+    elif "en_route" in reached:
+        case["status"] = "en_route"
+    elif reached & {"assigned", "acknowledged"}:
+        case["status"] = "assigned"
+    else:
+        case["status"] = "under_review"
+    if action == "decline":
+        units[a["unit_id"]]["busy"] = True
+    event(case, after, "crew", assignment_id=assignment_id)
+    actions[key] = data
+    return a
+
+
+@router.websocket("/voice")
+async def voice(ws: WebSocket):
+    await ws.accept()
+    connection = None
+    try:
+        join = await ws.receive_json()
+        if join.get("type") != "join":
+            raise HTTPException(422, "Join the case before speaking.")
+        actor = identity(join.get("token"), "caller", "dispatcher")
+        case = pick_case(join.get("case_id"), actor)
+        role = actor["role"]
+        connection = (case["case_id"], role)
+        if connection in peers:
+            raise HTTPException(409, "This voice role is connected in another tab.")
+        peers[connection] = ws
+        if role == "caller":
+            case["reconnect_requested"] = False
+        await ws.send_json({"type": "ready"})
+        other = "dispatcher" if role == "caller" else "caller"
+        active = False
+        while True:
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            peer = peers.get((case["case_id"], other))
+            if message.get("bytes") is not None:
+                if active and peer and len(message["bytes"]) % 2 == 0:
+                    await peer.send_bytes(message["bytes"])
+                continue
+            import json
+            command = json.loads(message["text"]).get("type")
+            spoken = sum(turn["source"] == "voice" for turn in case["turns"])
+            phrase = CRASH if not spoken and not case["turns"] else FIRE
+            if command == "turn_start":
+                active = True
+                if role == "caller" and peer:
+                    await peer.send_json({"type": "partial", "text": phrase[:24]})
+            elif command == "turn_end" and active:
+                active = False
+                if role == "caller":
+                    turn = add_turn(case, phrase, "voice")
+                    if peer:
+                        await peer.send_json({"type": "final", "turn": turn})
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    except (HTTPException, TypeError, ValueError, AttributeError) as error:
+        await ws.send_json({"type": "error", "detail": getattr(error, "detail", "Invalid fixture voice message.")})
+        await ws.close(code=1008)
+    finally:
+        if connection is not None and peers.get(connection) is ws:
+            peers.pop(connection, None)
