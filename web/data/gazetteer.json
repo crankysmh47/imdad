@@ -1,0 +1,231 @@
+{
+  "version": "1.0",
+  "source": "Training gazetteer (coordinates verified against OpenStreetMap)",
+  "verified_at": "2026-11-28",
+  "entries": [
+    {
+      "id": "faizabad",
+      "name": "Faizabad Bridge",
+      "urdu": "فیض آباد پل",
+      "desk": "rawalpindi",
+      "coords": [73.08694, 33.66444],
+      "aliases": ["فیض آباد پل", "فیض آباد", "faizabad", "faizabad interchange", "faizabad pull", "faizabad bridge"]
+    },
+    {
+      "id": "zero_point",
+      "name": "Zero Point Interchange",
+      "urdu": "زیرو پوائنٹ",
+      "desk": "islamabad",
+      "coords": [73.06277, 33.69141],
+      "aliases": ["زیرو پوائنٹ", "zero point", "zero point interchange", "zeropoint"]
+    },
+    {
+      "id": "saddar",
+      "name": "Saddar Rawalpindi",
+      "urdu": "صدر راولپنڈی",
+      "desk": "rawalpindi",
+      "coords": [73.05372, 33.59154],
+      "aliases": ["صدر", "صدر راولپنڈی", "saddar", "saddar rawalpindi", "bank road"]
+    },
+    {
+      "id": "committee_chowk",
+      "name": "Committee Chowk",
+      "urdu": "کمیٹی چوک",
+      "desk": "rawalpindi",
+      "coords": [73.06517, 33.61386],
+      "aliases": ["کمیٹی چوک", "committee chowk", "committee chock"]
+    },
+    {
+      "id": "murree_road",
+      "name": "Murree Road",
+      "urdu": "مری روڈ",
+      "desk": "rawalpindi",
+      "coords": [73.07218, 33.63134],
+      "aliases": ["مری روڈ", "murree road", "benazir bhutto road"]
+    },
+    {
+      "id": "chandni_chowk",
+      "name": "Chandni Chowk",
+      "urdu": "چاندنی چوک",
+      "desk": "rawalpindi",
+      "coords": [73.07345, 33.63403],
+      "aliases": ["چاندنی چوک", "chandni chowk"]
+    },
+    {
+      "id": "commercial_market",
+      "name": "Commercial Market",
+      "urdu": "کمرشل مارکیٹ",
+      "desk": "rawalpindi",
+      "coords": [73.06776, 33.63831],
+      "aliases": ["کمرشل مارکیٹ", "commercial market", "satellite town"]
+    },
+    {
+      "id": "raja_bazaar",
+      "name": "Raja Bazaar",
+      "urdu": "راجہ بازار",
+      "desk": "rawalpindi",
+      "coords": [73.05560, 33.61648],
+      "aliases": ["راجہ بازار", "raja bazaar", "raja bazar"]
+    },
+    {
+      "id": "chaklala",
+      "name": "Chaklala Scheme III",
+      "urdu": "چکلالہ اسکیم 3",
+      "desk": "rawalpindi",
+      "coords": [73.10471, 33.57326],
+      "aliases": ["چکلالہ", "chaklala", "chaklala scheme 3", "chaklala scheme iii"]
+    },
+    {
+      "id": "bahria_town",
+      "name": "Bahria Town Rawalpindi",
+      "urdu": "بحریہ ٹاؤن",
+      "desk": "rawalpindi",
+      "coords": [73.12491, 33.55170],
+      "aliases": ["بحریہ ٹاؤن", "بحریہ", "bahria", "bahria town"]
+    },
+    {
+      "id": "blue_area",
+      "name": "Blue Area",
+      "urdu": "بلیو ایریا",
+      "desk": "islamabad",
+      "coords": [73.07150, 33.71520],
+      "aliases": ["بلیو ایریا", "blue area", "jinnah avenue", "جناح ایونیو"]
+    },
+    {
+      "id": "aabpara",
+      "name": "Aabpara Chowk",
+      "urdu": "آبپارہ چوک",
+      "desk": "islamabad",
+      "coords": [73.08998, 33.70787],
+      "aliases": ["آبپارہ", "آبپارہ چوک", "aabpara", "abpara"]
+    },
+    {
+      "id": "pims",
+      "name": "PIMS Hospital",
+      "urdu": "پمز ہسپتال",
+      "desk": "islamabad",
+      "coords": [73.05253, 33.70227],
+      "aliases": ["پمز", "پمز ہسپتال", "pims", "pims hospital"]
+    },
+    {
+      "id": "rawal_dam",
+      "name": "Rawal Dam Chowk",
+      "urdu": "راول ڈیم",
+      "desk": "islamabad",
+      "coords": [73.12291, 33.69378],
+      "aliases": ["راول ڈیم", "rawal dam", "rawal lake"]
+    },
+    {
+      "id": "faisal_mosque",
+      "name": "Faisal Mosque",
+      "urdu": "فیصل مسجد",
+      "desk": "islamabad",
+      "coords": [73.03734, 33.72999],
+      "aliases": ["فیصل مسجد", "faisal mosque", "shah faisal mosque"]
+    },
+    {
+      "id": "f6",
+      "name": "Sector F-6",
+      "urdu": "سیکٹر ایف 6",
+      "desk": "islamabad",
+      "coords": [73.06533, 33.72850],
+      "aliases": ["ایف 6", "ایف سکس", "f-6", "f6", "super market"]
+    },
+    {
+      "id": "f7",
+      "name": "Sector F-7",
+      "urdu": "سیکٹر ایف 7",
+      "desk": "islamabad",
+      "coords": [73.05388, 33.71472],
+      "aliases": ["ایف 7", "ایف سیون", "f-7", "f7", "jinnah super"]
+    },
+    {
+      "id": "f8",
+      "name": "Sector F-8",
+      "urdu": "سیکٹر ایف 8",
+      "desk": "islamabad",
+      "coords": [73.03937, 33.71124],
+      "aliases": ["ایف 8", "f-8", "f8", "f-8 markaz"]
+    },
+    {
+      "id": "f9",
+      "name": "Sector F-9 Park",
+      "urdu": "ایف 9 پارک",
+      "desk": "islamabad",
+      "coords": [73.03274, 33.70555],
+      "aliases": ["ایف 9", "f-9", "f9", "fatima jinnah park"]
+    },
+    {
+      "id": "f10",
+      "name": "Sector F-10",
+      "urdu": "سیکٹر ایف 10",
+      "desk": "islamabad",
+      "coords": [73.00689, 33.69031],
+      "aliases": ["ایف 10", "f-10", "f10", "f-10 markaz"]
+    },
+    {
+      "id": "f11",
+      "name": "Sector F-11",
+      "urdu": "سیکٹر ایف 11",
+      "desk": "islamabad",
+      "coords": [72.99108, 33.68832],
+      "aliases": ["ایف 11", "f-11", "f11", "f-11 markaz"]
+    },
+    {
+      "id": "g6",
+      "name": "Sector G-6",
+      "urdu": "سیکٹر جی 6",
+      "desk": "islamabad",
+      "coords": [73.08485, 33.71066],
+      "aliases": ["جی 6", "g-6", "g6", "melody"]
+    },
+    {
+      "id": "g7",
+      "name": "Sector G-7",
+      "urdu": "سیکٹر جی 7",
+      "desk": "islamabad",
+      "coords": [73.07046, 33.70157],
+      "aliases": ["جی 7", "g-7", "g7", "sitara market"]
+    },
+    {
+      "id": "g8",
+      "name": "Sector G-8",
+      "urdu": "سیکٹر جی 8",
+      "desk": "islamabad",
+      "coords": [73.04945, 33.68875],
+      "aliases": ["جی 8", "g-8", "g8", "g-8 markaz"]
+    },
+    {
+      "id": "g9",
+      "name": "Sector G-9",
+      "urdu": "سیکٹر جی 9",
+      "desk": "islamabad",
+      "coords": [73.03139, 33.68478],
+      "aliases": ["جی 9", "g-9", "g9", "karachi company"]
+    },
+    {
+      "id": "g10",
+      "name": "Sector G-10",
+      "urdu": "سیکٹر جی 10",
+      "desk": "islamabad",
+      "coords": [73.02196, 33.67613],
+      "aliases": ["جی 10", "g-10", "g10", "g-10 markaz"]
+    },
+    {
+      "id": "g11",
+      "name": "Sector G-11",
+      "urdu": "سیکٹر جی 11",
+      "desk": "islamabad",
+      "coords": [72.99722, 33.66878],
+      "aliases": ["جی 11", "g-11", "g11", "g-11 markaz"]
+    },
+    {
+      "id": "i8",
+      "name": "Sector I-8",
+      "urdu": "سیکٹر آئی 8",
+      "desk": "islamabad",
+      "coords": [73.06807, 33.66207],
+      "aliases": ["آئی 8", "i-8", "i8", "i-8 markaz"]
+    }
+  ]
+}

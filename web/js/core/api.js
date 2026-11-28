@@ -1,0 +1,193 @@
+/**
+ * Single contract-aligned HTTP API client for Nida-Grid (/api/v1).
+ * Supports same-origin and split hosting, timeouts, abort on navigation,
+ * safe-request (GET) retry with exponential backoff, and structured error mapping.
+ */
+
+import { uuid } from "./utils.js";
+import { API_ORIGIN } from "../../api-origin.js";
+
+export class ApiError extends Error {
+  constructor(message, { status = 0, detail = "", code = "NETWORK" } = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail || message;
+    this.code = code;
+  }
+}
+
+export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis), basePath = `${API_ORIGIN}/api/v1`, defaultTimeoutMs = 10000 } = {}) {
+  let navController = new AbortController();
+
+  function abortPendingNavigation() {
+    try {
+      navController.abort();
+    } catch {
+      // ignore
+    }
+    navController = new AbortController();
+  }
+
+  async function request(path, { method = "GET", token = "", body = undefined, timeoutMs = defaultTimeoutMs, signal = null, retries = undefined } = {}) {
+    const isSafe = method === "GET" || method === "HEAD";
+    const navigation = navController.signal;
+    const maxRetries = retries !== undefined ? retries : isSafe ? 2 : 0;
+    let attempt = 0;
+
+    while (true) {
+      attempt += 1;
+      const reqController = new AbortController();
+      const onNavAbort = () => reqController.abort();
+      const onExternalAbort = () => reqController.abort();
+
+      if (navigation.aborted) {
+        reqController.abort();
+      } else {
+        navigation.addEventListener("abort", onNavAbort, { once: true });
+      }
+      if (signal) {
+        if (signal.aborted) reqController.abort();
+        else signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+
+      const timer = setTimeout(() => reqController.abort("timeout"), timeoutMs);
+      const startedAt = performance.now();
+
+      try {
+        const headers = {};
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+        if (body !== undefined) headers["Content-Type"] = "application/json";
+
+        const res = await fetchImpl(`${basePath}${path}`, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: reqController.signal,
+        });
+
+        clearTimeout(timer);
+        const latencyMs = Math.round(performance.now() - startedAt);
+        let payload = null;
+        try {
+          payload = await res.json();
+        } catch {
+          payload = { detail: `HTTP ${res.status}` };
+        }
+
+        if (!res.ok) {
+          const detail = payload?.detail || `HTTP ${res.status}`;
+          const code =
+            res.status === 401
+              ? "UNAUTHORIZED"
+              : res.status === 403
+              ? "FORBIDDEN"
+              : res.status === 404
+              ? "NOT_FOUND"
+              : res.status === 409
+              ? "CONFLICT"
+              : res.status === 422
+              ? "VALIDATION"
+              : "SERVER";
+
+          // Only retry safe GET requests on 5xx transient server errors
+          if (isSafe && res.status >= 500 && attempt <= maxRetries) {
+            await sleep(250 * Math.pow(2, attempt - 1));
+            continue;
+          }
+          throw new ApiError(detail, { status: res.status, detail, code });
+        }
+
+        return { data: payload, latencyMs };
+      } catch (err) {
+        clearTimeout(timer);
+        if (err instanceof ApiError) throw err;
+
+        const isAbort = err?.name === "AbortError" || reqController.signal.aborted;
+        const isTimeout = reqController.signal.reason === "timeout";
+
+        if (isAbort && !isTimeout) {
+          throw new ApiError("Request cancelled", { status: 0, detail: "Request cancelled", code: "ABORTED" });
+        }
+
+        if (isSafe && attempt <= maxRetries) {
+          await sleep(250 * Math.pow(2, attempt - 1));
+          continue;
+        }
+
+        throw new ApiError(isTimeout ? "Request timed out" : "Unable to reach server", {
+          status: 0,
+          detail: isTimeout ? "Request timed out. Check connection and retry." : "Server unreachable. Check connection and retry.",
+          code: isTimeout ? "TIMEOUT" : "NETWORK",
+        });
+      } finally {
+        navigation.removeEventListener("abort", onNavAbort);
+        if (signal) signal.removeEventListener("abort", onExternalAbort);
+      }
+    }
+  }
+
+  return {
+    abortPendingNavigation,
+
+    async health(opts) {
+      return request("/health", { ...opts, method: "GET" });
+    },
+
+    async signIn({ role, id, passcode }, opts) {
+      return request("/session", {
+        ...opts,
+        method: "POST",
+        body: { role, id, passcode },
+      });
+    },
+
+    async createCase({ desk, pin = null, witness_pin = null, text = null }, opts) {
+      return request("/cases", {
+        ...opts,
+        method: "POST",
+        body: { desk, pin, witness_pin, text },
+      });
+    },
+
+    async listCases(token, opts) {
+      return request("/cases", { ...opts, method: "GET", token });
+    },
+
+    async handover(token, opts) {
+      return request("/handover", { ...opts, method: "GET", token });
+    },
+
+    async getCase(caseId, token, opts) {
+      return request(`/cases/${encodeURIComponent(caseId)}`, { ...opts, method: "GET", token });
+    },
+
+    async caseAction(caseId, token, { action, action_id = uuid(), ...fields }, opts) {
+      return request(`/cases/${encodeURIComponent(caseId)}/actions`, {
+        ...opts,
+        method: "POST",
+        token,
+        body: { action, action_id, ...fields },
+      });
+    },
+
+    async listCrewAssignments(token, opts) {
+      return request("/crew/assignments", { ...opts, method: "GET", token });
+    },
+
+    async crewAction(assignmentId, token, { action, action_id = uuid() }, opts) {
+      return request(`/crew/assignments/${encodeURIComponent(assignmentId)}/actions`, {
+        ...opts,
+        method: "POST",
+        token,
+        body: { action, action_id },
+      });
+    },
+  };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export const api = createApiClient();

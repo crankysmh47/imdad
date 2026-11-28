@@ -1,0 +1,99 @@
+/* Nida-Grid Design Tokens (Source of Truth: Original Screenshots)
+ * Warm off-white #F4F3EA across all pages, deep green #163632 headers/bars,
+ * soft amber #E9B748 action, rust-red #9E3E26 incident marker & critical accents.
+ * Sharp 0px corners, 1px hairline borders, flat fills only, zero shadows, zero gradients.
+ */
+
+:root {
+  /* Page & surface palette */
+  --bg-page: #F4F3EA;
+  --bg-field: #FBFBF3;
+  --bg-seg-idle: #F1F2EC;
+  --bg-table-head: #E5E9DE;
+  --bg-legend: #EBEEE3;
+  --bg-status-chip: #E1EBE3;
+
+  /* Deep green bars & blocks */
+  --green-bar: #163632;
+  --green-rescue: #21463E;
+  --green-deep: #112A27;
+
+  /* Soft original amber */
+  --amber: #E9B748;
+  --amber-hover: #DFAC3B;
+  --amber-border: #CFA036;
+  --amber-ink: #132824;
+  --amber-tint: #F7EBCC;
+
+  /* Ink */
+  --ink-0: #132824;
+  --ink-1: #3E4B46;
+  --ink-2: #5C6862;
+  --ink-inverse: #F4F3EA;
+
+  /* Hairlines & rules */
+  --rule-thick: #1B2E2B;
+  --line: #C8CBC0;
+  --line-soft: #DCDDD2;
+  --line-chip: #9AA69B;
+
+  /* Semantic accents */
+  --rust: #9E3E26;
+  --rust-bright: #B84328;
+  --rust-ink: #FBFBF3;
+  --rust-tint: #F5E2DC;
+
+  --safe: #215E46;
+  --safe-ink: #F4F3EA;
+  --safe-tint: #DCE8DF;
+
+  --neutral: #5C6862;
+  --neutral-tint: #EAECE2;
+
+  /* Typography */
+  --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-sans: 'Barlow', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Courier Prime', 'Courier New', Courier, monospace;
+  --font-urdu: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif;
+
+  /* Type scale */
+  --text-xs: 0.75rem;    /* 12px */
+  --text-sm: 0.875rem;   /* 14px */
+  --text-base: 1rem;     /* 16px */
+  --text-lg: 1.25rem;    /* 20px */
+  --text-xl: 1.75rem;    /* 28px */
+  --text-2xl: 2.375rem;  /* 38px */
+  --text-3xl: 3rem;      /* 48px */
+  --text-hero: 4rem;     /* 64px */
+
+  /* 4px grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Sharp corners */
+  --radius-0: 0px;
+
+  /* Single motion language */
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Touch & focus */
+  --target-min: 44px;
+  --focus-ring: 2px solid var(--amber);
+  --focus-offset: 2px;
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-controls: 420;
+  --z-overlay: 450;
+  --z-header: 500;
+  --z-modal: 1100;
+  --z-toast: 1200;
+}

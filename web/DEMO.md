@@ -1,39 +1,25 @@
 # Faizabad walkthrough
 
-Nida-Grid is a training prototype. Use fictional descriptions and fixture accounts. The browser calls the same server that serves the app.
+Use fictional reports and separate browser tabs for the caller, dispatcher and crew.
 
-## Guided demo
+## Scripted fixture
 
-Run `python run.py` from the repository root and open the URL printed by the server. Choose **Run the 60-second demo**, enter the displayed fixture passcode, then select **Run scenario**. The guided flow sends a case with a map pin, streams fixture PCM over the voice socket, receives the scripted Urdu turn, confirms the scene, reserves an ambulance, and advances the authorized crew. Open the resulting tracking link. **Reset training run** clears the unit and closes the completed case. The audit history remains.
+Run `python run.py` and open the printed URL. Choose **Run the 60-second demo**. The walkthrough creates a Rawalpindi case, streams a scripted Urdu report and confirms the scene. In the dispatcher view, approve the recommended ambulance. **Demo caller phrase** adds the scripted fire report for reassessment. Staff sign-ins use passcode `fixture`.
 
-## Two-minute pitch with separate roles
+## Live backend
 
-| Time | Show |
-| --- | --- |
-| 0:00–0:25 | Open **Civilian**, load the Faizabad scene or place the pin, select **Talk to rescue**, and open the in-app call. Open the corresponding case as the Rawalpindi dispatcher in another tab. Connect both voice channels. |
-| 0:25–0:55 | Speak the report below. Show the signal waveform, exact Urdu evidence, source-labeled ETA and recommended ambulance. Confirm the caller's scene pin and approve the dispatch. |
-| 0:55–1:25 | Sign in as the assigned crew, acknowledge the assignment, then select **Depart**. Verify the civilian ticket changes to **En route**. Open the **Simulated** WhatsApp link in a separate browser context. |
-| 1:25–1:55 | Send a follow-up voice turn about a vehicle fire. On the desk, **Review new information** and approve the eligible fire unit. Show the independent assignments and the decision history. |
+1. Open **Civilian**, expand **Try the Faizabad training scenario** and choose **Fill Faizabad scenario** to place the training pin. Switch to **Talk to rescue**. Sign in as dispatcher `rawalpindi` and open the ticket in a separate tab.
+2. Hold **Hold to speak Urdu**, say “فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔” and release. On the desk, check the Urdu transcript and evidence, confirm the scene and dispatch the ambulance. Open the live ticket in the caller tab.
+3. Open **Crew**, sign in with the assigned unit ID and acknowledge and depart. Check that the caller sees **En route** and that the simulated WhatsApp link opens the same status in a fresh tab.
+4. On the caller ticket, hold the voice control and say “اب گاڑی میں آگ لگ گئی ہے۔” Release, select **Review new info** at the desk and approve the fire unit. Confirm the two assignments and then clear both crews.
 
-Caller report. **فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔**
+## Browser checks
 
-Follow-up. **اب گاڑی میں آگ لگ گئی ہے۔**
+Refresh the caller and the tracking link in their own tabs. Verify that their sessions survive refresh and the fresh tracking tab has no staff or caller credentials. Repeat the handoff on a narrow viewport, check Urdu layout, and verify that the fixture shortcuts are hidden against the live backend.
 
-The mock emits these scripted phrases, while microphone audio is still relayed between the browser participants. The live backend uses its configured recognition provider.
-
-## Verification commands
-
-Use the Python environment in the root README. The frontend is served as static ES modules by FastAPI.
+With the fixture running, install Playwright and use an installed Chrome to run the voice regression check.
 
 ```powershell
-python run.py
-python run.py --live
-python checks/smoke.py
-python backend/verify.py
-node web/tests/client.mjs
 python -m pip install playwright
-python web/tests/browser_smoke.py --base <URL-printed-by-run.py>
-python web/tests/browser_edges.py --base <URL-printed-by-run.py>
+python web/tests/browser_voice.py --base http://127.0.0.1:8000
 ```
-
-Run the two server commands separately. For the live browser check, pass the configured training passcode with `--passcode`. The browser check expects installed Chrome. `--captures <directory>` saves the role screenshots.

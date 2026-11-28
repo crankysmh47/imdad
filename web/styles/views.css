@@ -1,0 +1,464 @@
+/* Nida-Grid Page Views Stylesheet (Restored Original Layouts)
+ * Landing split showcase, Civilian 2-column intake & tracker,
+ * Rescue Team queue table, Crew mobile cards, and Legal/Credits pages.
+ */
+
+/* LANDING PAGE */
+.landing-head {
+  margin-bottom: 20px;
+}
+
+.landing-demo-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.landing-demo-status {
+  font-size: 0.875rem;
+  color: var(--ink-1);
+}
+
+.landing-split {
+  display: grid;
+  grid-template-columns: 37.5% 62.5%;
+  min-height: 420px;
+  border: 1px solid var(--line);
+}
+
+.landing-left-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.landing-block {
+  flex: 1 1 50%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 30px;
+  color: var(--ink-inverse);
+}
+
+.landing-block-rescue {
+  background: var(--green-rescue);
+  border-bottom: 1px solid rgba(244, 243, 234, 0.14);
+}
+
+.landing-block-civilian {
+  background: var(--green-bar);
+}
+
+.landing-block-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 2.25rem;
+  line-height: 1.05;
+  margin: 0;
+  color: var(--ink-inverse);
+}
+
+html[dir="rtl"] .landing-block-title {
+  font-family: var(--font-urdu);
+  line-height: 1.8;
+}
+
+.landing-block-desc {
+  margin: 0 0 8px;
+  font-size: 0.9375rem;
+  color: rgba(244, 243, 234, 0.82);
+}
+
+.landing-block-link {
+  width: fit-content;
+  position: relative;
+  color: var(--amber);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.landing-block-link::after {
+  content: "";
+  position: absolute;
+  inset: -10px -6px;
+}
+
+.landing-block-link:hover {
+  color: var(--ink-inverse);
+}
+
+.landing-map-wrap {
+  position: relative;
+  min-height: 420px;
+  background: #F4F4EC;
+  border-inline-start: 1px solid var(--line);
+}
+
+.landing-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.landing-map-attr {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 410;
+  padding: 6px 12px;
+  background: rgba(251, 251, 243, 0.92);
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  font-size: 0.78rem;
+  color: var(--ink-1);
+}
+
+.landing-map-attr a {
+  color: var(--ink-0);
+}
+
+@media (max-width: 860px) {
+  .landing-split {
+    grid-template-columns: 1fr;
+  }
+  .landing-map-wrap {
+    min-height: 300px;
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* CIVILIAN PAGE ("Report an incident") */
+.intake-grid {
+  display: grid;
+  grid-template-columns: 1.38fr 1fr;
+  gap: 32px;
+  margin-top: 18px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .intake-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+.intake-map-canvas {
+  height: 390px;
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .intake-map-canvas {
+    height: 300px;
+  }
+}
+
+.intake-form-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-top: 2px solid var(--rule-thick);
+  padding-top: 16px;
+}
+
+.witness-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+  font-size: 0.875rem;
+  color: var(--ink-1);
+}
+
+.emergency-quiet-line {
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+  margin: 0;
+  text-align: center;
+}
+
+.scenario-disclosure {
+  margin-top: 10px;
+  font-size: 0.875rem;
+  color: var(--ink-0);
+}
+
+.scenario-disclosure summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+
+.scenario-disclosure-body {
+  margin-top: 8px;
+  padding: 12px 14px;
+  background: var(--bg-field);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Voice message / Talk to rescue inline panels inside Civilian form */
+.voice-inline-box {
+  padding: 14px;
+  background: var(--bg-field);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Caller tracker timeline (sharp hairline steps) */
+.tracker-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .tracker-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tracker-step {
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--bg-seg-idle);
+  border-inline-end: 1px solid var(--line);
+}
+
+.tracker-step:last-child {
+  border-inline-end: 0;
+}
+
+.tracker-step.is-done {
+  background: var(--bg-status-chip);
+  color: var(--ink-0);
+}
+
+.tracker-step.is-current {
+  background: var(--green-bar);
+  color: var(--ink-inverse);
+}
+
+/* WhatsApp preview (deep green header + warm field body) */
+.wa-panel {
+  border: 1px solid var(--line);
+  background: var(--bg-field);
+}
+
+.wa-panel-head {
+  background: var(--green-bar);
+  color: var(--ink-inverse);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.wa-panel-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* RESCUE TEAM HEADER & SEGMENTED SWITCHER */
+.rescue-head-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--rule-thick);
+}
+
+.rescue-head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* ORIGINAL INCOMING REPORTS TABLE */
+.reports-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.reports-table thead th {
+  background: var(--bg-table-head);
+  color: var(--ink-1);
+  font-weight: 600;
+  font-size: 0.78rem;
+  text-align: start;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.reports-table tbody td {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.reports-table thead th:first-child,
+.reports-table tbody td:first-child {
+  padding-inline-start: 10px;
+}
+
+.reports-table thead th:last-child,
+.reports-table tbody td:last-child {
+  padding-inline-end: 12px;
+}
+
+.reports-table tbody tr {
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.reports-table tbody tr:hover {
+  background: var(--bg-legend);
+}
+
+.reports-table tbody tr[aria-selected="true"] {
+  background: var(--bg-table-head);
+}
+
+.reports-table tbody tr.is-new td:first-child {
+  box-shadow: inset 3px 0 0 var(--rust);
+}
+
+/* CREW CARDS */
+.crew-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 28px;
+  margin-top: 20px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .crew-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.crew-card {
+  border-top: 2px solid var(--rule-thick);
+  background: var(--bg-field);
+  border-inline: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.crew-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.crew-actions .btn {
+  flex: 1 1 140px;
+}
+
+/* STAFF LOGIN CARD */
+.login-panel {
+  max-width: 440px;
+  margin: 24px 0;
+  padding: 22px;
+  background: var(--bg-field);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--rule-thick);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* LEGAL / CREDITS */
+.prose-panel {
+  border-top: 2px solid var(--rule-thick);
+  padding-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.prose-panel h2 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.35rem;
+  margin: 10px 0 0;
+  color: var(--ink-0);
+}
+
+.prose-panel p,
+.prose-panel li {
+  font-size: 0.9375rem;
+  color: var(--ink-1);
+  line-height: 1.6;
+}
+
+/* One-shot hairline ripple for Civilian scene/witness marker drops */
+.civilian-pin-wrap {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.civilian-pin-dot {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #FBFBF3;
+  position: relative;
+  z-index: 2;
+}
+
+.civilian-pin-dot.is-scene {
+  background: var(--rust);
+}
+
+.civilian-pin-dot.is-witness {
+  background: var(--green-bar);
+  border-radius: 50%;
+}
+
+.civilian-pin-ripple {
+  position: absolute;
+  inset: 5px;
+  border: 1.5px solid var(--rust);
+  opacity: 0;
+  pointer-events: none;
+  animation: ng-civ-ripple 900ms var(--ease-out) 1;
+}
+
+@keyframes ng-civ-ripple {
+  0% { transform: scale(1); opacity: 0.85; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
