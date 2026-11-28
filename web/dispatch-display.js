@@ -86,7 +86,7 @@ export function voiceMeter(el) {
           peak = Math.max(peak, Math.abs(view[i]));
         bar.style.setProperty(
           "--signal",
-          3 + 34 * Math.sqrt(peak / 32768) + "px",
+          String(0.087 + 0.91 * Math.sqrt(peak / 32768)),
         );
       });
       el.dataset.active = direction;

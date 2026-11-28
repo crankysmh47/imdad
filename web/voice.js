@@ -83,12 +83,7 @@ export function mountVoice(
   function play(buffer) {
     if (!buffer.byteLength || buffer.byteLength % 2) return;
     onSignal?.(buffer, "remote");
-    if (
-      !audio ||
-      recording ||
-      audio.state !== "running"
-    )
-      return;
+    if (!audio || recording || audio.state !== "running") return;
     const data = new DataView(buffer);
     const clip = audio.createBuffer(1, data.byteLength / 2, RATE);
     const channel = clip.getChannelData(0);
@@ -268,7 +263,7 @@ export function mountVoice(
     };
     connection.onclose = (event) => {
       disconnect("Voice disconnected. Reconnect when ready.");
-      if (live && event.code === 1006 && retries < 3) {
+      if (live && ![1000, 1008].includes(event.code) && retries < 3) {
         retries++;
         status.textContent = "Connection interrupted · Reconnecting";
         reconnectTimer = setTimeout(openSocket, 1000 * retries);
