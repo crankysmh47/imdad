@@ -291,36 +291,37 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const latestActiveAssign = [...(caseView.assignments || [])].reverse().find((a) => a.status !== "declined" && a.status !== "cleared");
     const suggestion = caseView.location_suggestion;
     const suggestedPin = !caseView.pin_confirmed && suggestion?.name ? suggestion.reference : null;
-    const targetPin = caseView.pin || suggestedPin || lastLocatingTarget?.coords || null;
+    const draftPin = st.dispatcher.localPins[caseView.case_id];
+    const targetPin = draftPin || caseView.pin || suggestedPin || lastLocatingTarget?.coords || null;
+    const previewUnit = latestActiveAssign || candidates.find((unit) => unit.unit_id === selUnitId);
+    const previewStart = previewUnit?.crew_gps?.point || previewUnit?.start;
 
     const assignedRoute = latestActiveAssign && assignmentRoute(latestActiveAssign);
-    if (assignedRoute) {
+    if (assignedRoute && !draftPin) {
       route = {
         ...assignedRoute,
         label: assignedRoute.simulated ? t("routeSimulatedLabel") : latestActiveAssign.source === "cached" ? t("routeCachedLabel") : t("routeOsrmLabel"),
         unit: latestActiveAssign,
       };
-    } else if (targetPin && st.health.mode === "fixture") {
-      const chosen = candidates.find((c) => c.unit_id === selUnitId);
-      if (chosen && Array.isArray(chosen.start)) {
-        route = {
-          coords: buildSimulatedRoute(chosen.start, targetPin, 28),
-          simulated: true,
-          label: t("routeSimulatedLabel"),
-          unit: chosen,
-        };
-      }
+    } else if (caseView.pin_confirmed && !draftPin && targetPin && Array.isArray(previewStart)) {
+      const fixture = st.health.mode === "fixture";
+      route = {
+        coords: fixture ? buildSimulatedRoute(previewStart, targetPin, 28) : [previewStart, targetPin],
+        simulated: true,
+        label: t(fixture ? "routeSimulatedLabel" : "routeDirectionLabel"),
+        unit: previewUnit,
+      };
     }
 
     const landmark = caseView.pin ? nearestLandmark(caseView.pin, gazetteerEntries) : null;
     const incident = targetPin
       ? {
           caseId: caseView.case_id,
-          confirmed: caseView.pin_confirmed,
+          confirmed: caseView.pin_confirmed && !draftPin,
           coords: targetPin,
           typeLabel: (caseView.assessment?.tags || []).join(" / ") || tStatus(caseView.status),
-          place: caseView.spoken_scene || caseView.assessment?.place_text || lastLocatingTarget?.name || landmark?.name || "Scene pin",
-          sourceLabel: caseView.spoken_scene && !caseView.pin_confirmed
+          place: draftPin ? t("sourceLocalPin") : caseView.spoken_scene || caseView.assessment?.place_text || lastLocatingTarget?.name || landmark?.name || "Scene pin",
+          sourceLabel: draftPin ? t("locationApproximate") : caseView.spoken_scene && !caseView.pin_confirmed
             ? t("sourceGazetteer") : caseView.pin ? t("sourceApi") : t("locationApproximate"),
         }
       : null;
@@ -328,7 +329,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     mapEngine.renderData({
       incident,
       witnessPin: caseView.caller_gps?.point || caseView.witness_pin || null,
-      localPin: st.dispatcher.localPins[caseView.case_id] || null,
       units: mapUnits,
       route,
     });
@@ -895,12 +895,13 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       onConfirmPin: async (pin) => {
         const caseId = getState().dispatcher.selectedCaseId;
         const updated = await runCaseAction("confirm_pin", pin ? {pin} : {});
-        if (updated && pin) {
+        if (updated) {
           const localPins = { ...getState().dispatcher.localPins };
           delete localPins[caseId];
           patchDispatcher({ localPins });
           renderSelectedCaseOnMap();
           renderAnalysis();
+          if (getState().dispatcher.selectedCaseId === caseId) mapEngine?.fitIncidentAndUnit();
         }
       },
       onOperatorDetails: (payload) => runCaseAction("operator_details", payload),

@@ -150,7 +150,7 @@ export function createMapFallback2D({
     return {
       id, point, style: JSON.stringify(design), live,
       create(position) {
-        const marker = L.marker(position, { icon: L.divIcon({ className: "", html: "", iconSize: [44, 44], iconAnchor: [22, 22] }) });
+        const marker = L.marker(position, { zIndexOffset: options.kind === "incident" ? 1000 : 0, icon: L.divIcon({ className: "", html: "", iconSize: [44, 44], iconAnchor: [22, 22] }) });
         marker.once("add", () => marker.getElement()?.appendChild(createMarkerNode(options)));
         return marker;
       },
@@ -159,7 +159,7 @@ export function createMapFallback2D({
 
   function renderData({ incident = null, witnessPin = null, localPin = null, units = [], route = null }) {
     lastIncidentPin = incident?.coords || localPin || null;
-    lastUnitPin = null;
+    lastUnitPin = route?.coords?.[0] || null;
     motion.syncRoutes(route ? [{ ...route, id: "selected", outline: true }] : []);
 
     const items = [];
