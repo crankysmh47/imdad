@@ -23,7 +23,7 @@ Last verified: 2026-11-28 (Baseline audit before implementation)
 - [ ] **TODO** Staff login & session handling (`POST /api/v1/session`, 401 expiry recovery, desk/crew role guards)
 - [ ] **TODO** Dispatcher queue with elapsed timers, urgency sort, new-case highlight
 - [ ] **TODO** Case detail with evidence quotes, provisional vs final Urdu transcript, ranked units, confirm pin, approve, manual override with reason, close/refer/reopen
-- [ ] **TODO** Voice push-to-talk (16 kHz mono signed 16-bit LE PCM over `/api/v1/voice`, AudioWorklet + ScriptProcessor fallback, gapless 16 kHz playback, reconnect)
+- [x] **DONE** Voice push-to-talk (16 kHz mono signed 16-bit LE PCM over `/api/v1/voice`, AudioWorklet + ScriptProcessor fallback, gapless 16 kHz playback, reconnect) (`web/js/audio/*`)
 - [ ] **TODO** Keyboard shortcuts (`A`, `Up`/`Down`, `Cmd/Ctrl+K` command palette, `?` shortcut sheet, `Space` PTT)
 
 ### Milestone 3: Crew Mobile View, Caller Tracker & Conflicts
