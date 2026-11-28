@@ -19,6 +19,7 @@ import {
   patchDispatcher,
   setCaseDetail,
   setMapMode3d,
+  isManualReducedMotion,
   getSavedPaneWidths,
   savePaneWidths,
   pushToast,
@@ -50,8 +51,11 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   let voiceStrip = null;
   let queuePane = null;
   let analysisPane = null;
+  let workspaceEl = null;
+  let setMobileTabFn = null;
   let mobileTab = "queue";
   let drawerOpen = false;
+  let userClosedCase = false;
   let lastLocatedKey = null;
   let lastLocatingTarget = null;
   let pendingDropLocalPin = false;
@@ -112,6 +116,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     }
     queuePane = null;
     analysisPane = null;
+    workspaceEl = null;
+    setMobileTabFn = null;
   }
 
   function makeRoleSwitcher(activeRole = "dispatcher") {
@@ -382,6 +388,16 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     });
   }
 
+  function syncWorkspaceCaseLayout() {
+    if (!workspaceEl || destroyed) return;
+    const hasCase = Boolean(getSelectedCase());
+    const prev = workspaceEl.classList.contains("has-active-case");
+    workspaceEl.classList.toggle("has-active-case", hasCase);
+    if (prev !== hasCase && mapEngine) {
+      setTimeout(() => mapEngine && !destroyed && mapEngine.resize(), 40);
+    }
+  }
+
   function renderAnalysis() {
     if (!analysisPane || destroyed) return;
     const st = getState().dispatcher;
@@ -393,6 +409,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       conflict: st.conflict,
       locatingTarget: lastLocatingTarget,
     });
+    syncWorkspaceCaseLayout();
   }
 
   function bindVoiceToSelectedCase() {
@@ -401,10 +418,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const caseView = getSelectedCase();
     const token = st.sessions.dispatcher?.token || "";
     const latestCallerTurn = [...(caseView?.turns || [])].reverse().find((tr) => tr.role === "caller");
+    const hasDemoCallerToken = Boolean(caseView?.case_id && st.dispatcher.demoCallerTokens?.[caseView.case_id]);
     voiceStrip.bindCase({
       caseId: caseView?.case_id || null,
       token,
       latestCallerTurnText: latestCallerTurn?.text || "",
+      hasDemoCallerToken,
     });
   }
 
@@ -413,6 +432,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const token = st.sessions.dispatcher?.token;
     if (!caseId || !token) return;
 
+    userClosedCase = false;
     const newSet = new Set(st.dispatcher.newCaseIds);
     newSet.delete(caseId);
     patchDispatcher({ selectedCaseId: caseId, selectedUnitId: null, conflict: null, newCaseIds: newSet });
@@ -499,7 +519,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         }
       }
 
-      if (!getState().dispatcher.selectedCaseId && cases.length) {
+      if (!getState().dispatcher.selectedCaseId && cases.length && !userClosedCase) {
         const sorted = sortCasesByUrgency(cases, getState().dispatcher.caseDetails);
         await selectCase(sorted[0].case_id, { runLocating: true });
       } else {
@@ -509,7 +529,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           renderSelectedCaseOnMap();
           bindVoiceToSelectedCase();
         }
-        if (newlyArrived && !getState().dispatcher.selectedCaseId) {
+        if (newlyArrived && !getState().dispatcher.selectedCaseId && !userClosedCase) {
           const det = getState().dispatcher.caseDetails[newlyArrived.case_id];
           if (det) triggerLocatingForCase(det, { variant: "brief" });
         }
@@ -682,7 +702,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const connLatency = el("span", { className: "mono" }, "");
     const connPill = el(
       "span",
-      { className: "disp-conn-pill", dataset: { status: "connected" } },
+      { className: "disp-conn-pill hidden", dataset: { status: "connected" } },
       el("span", { className: "disp-conn-dot" }),
       connText,
       connLatency
@@ -691,6 +711,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const switchDesk = async (nextDesk) => {
       if (nextDesk === getState().sessions.dispatcher?.desk) return;
       locatingCtrl.cancel();
+      userClosedCase = false;
       if (getState().health.mode === "fixture") {
         try {
           const { data } = await api.signIn({ role: "dispatcher", id: nextDesk, passcode: "fixture" });
@@ -790,11 +811,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         connPill,
         makeRoleSwitcher("dispatcher"),
         deskSwitch,
-        state.health.mode === "fixture"
-          ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: runDemoAction }, t("demoWalkthroughBtn"))
-          : null,
-        el("button", { type: "button", className: "underlined-action", style: "font-size:0.875rem;", onClick: onOpenPalette }, t("commandPaletteBtn")),
-        el("button", { type: "button", className: "underlined-action", style: "font-size:0.875rem;", onClick: onOpenShortcuts }, t("shortcutsBtn")),
         el(
           "button",
           {
@@ -811,9 +827,9 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       )
     );
 
-    // Voice strip
+    // Passive Caller Audio & Voice Message Monitor strip
     voiceStrip = createVoiceStrip({
-      getReducedMotion: () => getState().reducedMotion,
+      getReducedMotion: () => isManualReducedMotion(),
       getMode: () => getState().health.mode,
       getGazetteer: () => gazetteerEntries,
       onLocationHover: (entry) => {
@@ -833,10 +849,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         const caseId = st.dispatcher.selectedCaseId;
         if (!caseId) return;
         const callerToken = st.dispatcher.demoCallerTokens[caseId];
-        if (!callerToken) {
-          pushToast({ message: "Run 60s demo first to pair a demo caller token with this case." });
-          return;
-        }
+        if (!callerToken) return;
         try {
           await triggerScriptedCallerVoiceTurn({ caseId, callerToken });
           await pollOnce();
@@ -850,11 +863,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     queuePane = createQueuePane({
       onSelectCase: (cid) => {
         selectCase(cid, { runLocating: true });
-        if (window.innerWidth <= 767) setMobileTab("case");
+        if (window.innerWidth <= 767 && setMobileTabFn) setMobileTabFn("case");
       },
       onToggleCollapse: () => {
         setTimeout(() => mapEngine && mapEngine.resize(), 60);
       },
+      onCreateSample: state.health.mode === "fixture" ? runDemoAction : null,
     });
 
     // Center Incident map panel
@@ -955,13 +969,26 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         }
       },
       onRefreshCase: () => pollOnce(),
-      onRunDemo: runDemoAction,
+      onClose: () => {
+        userClosedCase = true;
+        locatingCtrl.cancel();
+        lastLocatedKey = null;
+        lastLocatingTarget = null;
+        patchDispatcher({ selectedCaseId: null, selectedUnitId: null, conflict: null });
+        bindVoiceToSelectedCase();
+        renderQueue();
+        renderAnalysis();
+        renderSelectedCaseOnMap();
+        if (mapEngine) mapEngine.flyToDesk(getState().sessions.dispatcher?.desk || "rawalpindi");
+        if (window.innerWidth <= 767 && setMobileTabFn) setMobileTabFn("map");
+      },
     });
 
     const savedWidths = getSavedPaneWidths();
-    const workspace = el("div", { className: "disp-workspace", dataset: { mobileTab } });
-    workspace.style.setProperty("--pane-left", `${savedWidths.left || 432}px`);
-    workspace.style.setProperty("--pane-right", `${savedWidths.right || 372}px`);
+    const workspace = el("div", { className: `disp-workspace ${getSelectedCase() ? "has-active-case" : ""}`.trim(), dataset: { mobileTab } });
+    workspaceEl = workspace;
+    workspace.style.setProperty("--pane-left", `${savedWidths.left || 310}px`);
+    workspace.style.setProperty("--pane-right", `${savedWidths.right || 340}px`);
 
     const makeDivider = (side) => {
       const div = el("div", {
@@ -980,12 +1007,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           const curWidths = getSavedPaneWidths();
           if (side === "left") {
             const raw = isRtl ? rect.right - moveEvt.clientX : moveEvt.clientX - rect.left;
-            const clamped = Math.max(240, Math.min(480, Math.round(raw)));
+            const clamped = Math.max(240, Math.min(440, Math.round(raw)));
             workspace.style.setProperty("--pane-left", `${clamped}px`);
             savePaneWidths({ ...curWidths, left: clamped });
           } else {
             const raw = isRtl ? moveEvt.clientX - rect.left : rect.right - moveEvt.clientX;
-            const clamped = Math.max(300, Math.min(520, Math.round(raw)));
+            const clamped = Math.max(300, Math.min(480, Math.round(raw)));
             workspace.style.setProperty("--pane-right", `${clamped}px`);
             savePaneWidths({ ...curWidths, right: clamped });
           }
@@ -1013,6 +1040,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         setTimeout(() => mapEngine && mapEngine.resize(), 40);
       }
     }
+    setMobileTabFn = setMobileTab;
 
     const mobileTabsBar = el(
       "div",
@@ -1062,6 +1090,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       if (queuePane) queuePane.tickTimers();
       if (analysisPane) analysisPane.tickTimer();
       const d = getState().dispatcher;
+      connPill.classList.toggle("hidden", d.connectionStatus === "connected");
       connPill.dataset.status = d.connectionStatus;
       connText.textContent =
         d.connectionStatus === "connected" ? t("connected") : d.connectionStatus === "reconnecting" ? t("reconnecting") : t("disconnected");
@@ -1123,8 +1152,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         if (mapEngine) mapEngine.fitIncidentAndUnit();
       } else if (cmd === "toggle_3d") {
         if (mapEngine) setMapMode3d(mapEngine.togglePitch());
-      } else if (cmd === "focus_voice") {
-        if (voiceStrip) voiceStrip.focusMic();
+      } else if (cmd === "replay_voice") {
+        if (voiceStrip) voiceStrip.replayMessage();
       }
     },
     destroy() {

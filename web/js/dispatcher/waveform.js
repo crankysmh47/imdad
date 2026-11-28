@@ -1,8 +1,8 @@
 /**
- * Crafted Canvas 2D hairline waveform renderer for the Nida-Grid deep-green voice strip.
- * Zero per-frame allocations, DPR crisp hairlines, cream bars at rest (#F4F3EA),
- * soft amber (#E9B748) while listening and sweep while processing, static stepped meter
- * in reduced-motion mode.
+ * Refined Canvas 2D acoustic hairline waveform renderer for the Nida-Grid caller audio bar.
+ * Zero per-frame heap allocations, DPR-crisp 1.5px vertical hairlines centered on a fine baseline.
+ * Renders a poised stationary envelope at rest (no idle RAF spin) and organic cream/soft-amber
+ * syllabic motion during voice message playback, live caller audio, and ASR processing.
  */
 
 const MAX_BARS = 256;
@@ -13,31 +13,28 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
   const targets = new Float32Array(MAX_BARS);
   const timeBuf = new Uint8Array(256);
 
-  let state = "idle"; // idle | listening | processing | speaking | error
+  let state = "idle"; // idle | playing | call | speaking | processing | error
   let analyser = null;
   let rafId = null;
   let running = false;
-  let barCount = 64;
-  let cssW = 300;
-  let cssH = 54;
+  let barCount = 72;
+  let cssW = 320;
+  let cssH = 44;
   let dpr = 1;
-  let scrollAccum = 0;
   let lastTs = 0;
   let phase = 0;
   let resizeObs = null;
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
-    cssW = Math.max(120, Math.floor(rect.width || 300));
-    cssH = Math.max(36, Math.floor(rect.height || 54));
+    cssW = Math.max(120, Math.floor(rect.width || 320));
+    cssH = Math.max(32, Math.floor(rect.height || 44));
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(cssW * dpr);
     canvas.height = Math.floor(cssH * dpr);
     const pitch = 4;
-    barCount = Math.max(24, Math.min(MAX_BARS, Math.floor((cssW - 16) / pitch)));
-    if (getReducedMotion()) {
-      drawFrame(performance.now());
-    }
+    barCount = Math.max(24, Math.min(MAX_BARS, Math.floor((cssW - 12) / pitch)));
+    drawFrame(performance.now());
   }
 
   function readAudioAmplitude() {
@@ -50,7 +47,30 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
       sumSq += norm * norm;
     }
     const rms = Math.sqrt(sumSq / len);
-    return Math.min(1, rms * 3.4);
+    return Math.min(1, rms * 3.6);
+  }
+
+  function isActiveAnimatedState(st) {
+    return st === "playing" || st === "call" || st === "speaking" || st === "processing";
+  }
+
+  function idleAmplitudeAt(index, total) {
+    const norm = total > 1 ? index / (total - 1) : 0.5;
+    const arch = Math.pow(Math.sin(norm * Math.PI), 1.35);
+    const fineHarmonic = 0.72 + 0.28 * Math.cos(index * 0.65);
+    return 0.05 + arch * 0.14 * fineHarmonic;
+  }
+
+  function computeSyllabicPlaying(index, total, t) {
+    const norm = total > 1 ? index / (total - 1) : 0.5;
+    const centerBell = 0.28 + 0.72 * Math.pow(Math.sin(norm * Math.PI), 1.15);
+    // Cadence mimics natural Urdu/English spoken phrases with brief pauses
+    const phrasePulse = 0.52 + 0.48 * Math.sin(t * 3.1 + Math.sin(t * 1.15) * 0.9);
+    const microPause = Math.max(0.18, phrasePulse);
+    const syllableA = 0.5 + 0.5 * Math.sin(index * 0.42 - t * 8.4);
+    const syllableB = 0.5 + 0.5 * Math.cos(index * 0.27 + t * 5.3);
+    const crest = Math.max(0, Math.sin(t * 2.4 - norm * 4.5));
+    return Math.min(0.96, 0.1 + centerBell * microPause * (0.42 * syllableA + 0.34 * syllableB + 0.24 * crest));
   }
 
   function drawFrame(ts) {
@@ -60,120 +80,98 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
     phase += dt;
 
     const reduced = getReducedMotion();
+    const isIdle = state === "idle";
+    const isError = state === "error";
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
     const midY = Math.round(cssH / 2) + 0.5;
-    const padX = 8;
-    const drawW = cssW - padX * 2;
+    const padX = 6;
+    const drawW = Math.max(40, cssW - padX * 2);
     const pitch = drawW / barCount;
-    const barW = Math.max(1, Math.min(2, Math.round(1.5 * dpr) / dpr));
-    const maxHalfH = Math.max(8, cssH * 0.42);
+    const barW = 1.5;
+    const maxHalfH = Math.max(7, cssH * 0.42);
 
-    // Subtle edge tick marks matching map rulers
-    ctx.fillStyle = "rgba(244, 243, 234, 0.25)";
-    ctx.fillRect(0, 2, 4, 1);
-    ctx.fillRect(0, cssH - 3, 4, 1);
-    ctx.fillRect(cssW - 4, 2, 4, 1);
-    ctx.fillRect(cssW - 4, cssH - 3, 4, 1);
-
-    // Center hairline
-    ctx.fillStyle = "rgba(244, 243, 234, 0.16)";
+    // Delicate center baseline
+    ctx.fillStyle = "rgba(244, 243, 234, 0.14)";
     ctx.fillRect(padX, midY - 0.5, drawW, 1);
 
-    if (reduced) {
-      const amp = state === "listening" || state === "speaking" ? Math.max(0.2, readAudioAmplitude()) : state === "processing" ? 0.55 : 0.08;
-      const steps = 16;
-      const activeSteps = Math.max(1, Math.round(amp * steps));
-      const stepW = drawW / steps;
-      for (let i = 0; i < steps; i++) {
-        const filled = i < activeSteps;
-        const x = padX + i * stepW + 2;
-        const w = Math.max(2, stepW - 4);
-        const h = filled ? 10 : 4;
-        ctx.fillStyle =
-          state === "listening"
-            ? filled
-              ? "#E9B748"
-              : "rgba(233, 183, 72, 0.25)"
-            : state === "error"
-            ? "rgba(240, 155, 134, 0.6)"
-            : filled
-            ? "#F4F3EA"
-            : "rgba(244, 243, 234, 0.2)";
-        ctx.fillRect(x, midY - h / 2, w, h);
+    if (isIdle || isError || reduced) {
+      for (let i = 0; i < barCount; i++) {
+        let amp;
+        if (isError) {
+          amp = i % 3 === 0 ? 0.13 : 0.05;
+        } else if (isIdle) {
+          amp = idleAmplitudeAt(i, barCount);
+        } else {
+          // Poised static active profile when user manually enabled Reduce Motion
+          const norm = barCount > 1 ? i / (barCount - 1) : 0.5;
+          amp = 0.18 + 0.52 * Math.pow(Math.sin(norm * Math.PI), 1.2) * (0.65 + 0.35 * Math.cos(i * 0.5));
+        }
+        levels[i] = amp;
+
+        const halfH = Math.max(1.5, amp * maxHalfH);
+        const x = Math.round(padX + i * pitch) + 0.5;
+
+        if (isError) {
+          ctx.fillStyle = "rgba(240, 155, 134, 0.55)";
+        } else if (isIdle) {
+          ctx.fillStyle = "rgba(244, 243, 234, 0.28)";
+        } else {
+          ctx.fillStyle = amp > 0.45 ? "rgba(233, 183, 72, 0.85)" : "rgba(244, 243, 234, 0.58)";
+        }
+        ctx.fillRect(x, midY - halfH, barW, halfH * 2);
       }
       return;
     }
 
-    if (state === "listening") {
-      scrollAccum += dt * 28;
-      const amp = Math.max(0.06, readAudioAmplitude());
-      if (scrollAccum >= 1) {
-        const shifts = Math.min(4, Math.floor(scrollAccum));
-        scrollAccum -= shifts;
-        for (let s = 0; s < shifts; s++) {
-          for (let i = 0; i < barCount - 1; i++) {
-            targets[i] = targets[i + 1];
-          }
-          const jitter = 0.85 + 0.3 * Math.sin(phase * 17 + s);
-          targets[barCount - 1] = Math.min(1, amp * jitter);
-        }
-      } else {
-        targets[barCount - 1] = Math.max(targets[barCount - 1], amp);
-      }
-    } else if (state === "speaking") {
-      const amp = Math.max(0.08, readAudioAmplitude());
+    if (state === "playing") {
       for (let i = 0; i < barCount; i++) {
-        const wave = 0.55 + 0.45 * Math.sin(i * 0.24 - phase * 6.5);
-        targets[i] = Math.min(1, amp * wave);
+        targets[i] = computeSyllabicPlaying(i, barCount, phase);
+      }
+    } else if (state === "call" || state === "speaking") {
+      const liveAmp = readAudioAmplitude();
+      const effectiveAmp = liveAmp > 0.04 ? Math.max(0.24, liveAmp) : 0.56 + 0.22 * Math.sin(phase * 3.8);
+      for (let i = 0; i < barCount; i++) {
+        const norm = barCount > 1 ? i / (barCount - 1) : 0.5;
+        const centerBell = 0.32 + 0.68 * Math.sin(norm * Math.PI);
+        const carrier = 0.5 + 0.5 * Math.sin(i * 0.34 - phase * 9.2);
+        const harmonic = 0.5 + 0.5 * Math.cos(i * 0.19 + phase * 5.6);
+        targets[i] = Math.min(0.98, 0.08 + effectiveAmp * centerBell * (0.62 * carrier + 0.38 * harmonic));
       }
     } else if (state === "processing") {
-      const sweepPos = ((phase * 0.85) % 1) * barCount;
+      const sweepPos = ((phase * 0.9) % 1) * barCount;
       for (let i = 0; i < barCount; i++) {
         const dist = Math.abs(i - sweepPos);
-        const crest = dist < 10 ? 0.22 + (1 - dist / 10) * 0.58 : 0.14;
-        targets[i] = crest;
-      }
-    } else if (state === "error") {
-      for (let i = 0; i < barCount; i++) {
-        targets[i] = i % 3 === 0 ? 0.12 : 0.04;
-      }
-    } else {
-      for (let i = 0; i < barCount; i++) {
-        const env = 0.45 + 0.55 * Math.sin((i / barCount) * Math.PI);
-        const breath = 0.08 + 0.06 * Math.sin(phase * 1.4 + i * 0.12);
-        targets[i] = breath * env;
+        targets[i] = dist < 11 ? 0.24 + (1 - dist / 11) * 0.62 : 0.11;
       }
     }
 
-    const sweepIdx = state === "processing" ? ((phase * 0.85) % 1) * barCount : -99;
+    const sweepIdx = state === "processing" ? ((phase * 0.9) % 1) * barCount : -99;
 
     for (let i = 0; i < barCount; i++) {
       const tgt = targets[i];
       const cur = levels[i];
-      const rate = tgt > cur ? 0.42 : 0.14;
+      const rate = tgt > cur ? 0.38 : 0.16;
       const next = cur + (tgt - cur) * rate;
       levels[i] = next;
 
       const halfH = Math.max(1.5, next * maxHalfH);
       const x = Math.round(padX + i * pitch) + 0.5;
-      const alpha = Math.min(1, 0.28 + next * 0.72);
 
-      if (state === "listening") {
-        ctx.fillStyle = `rgba(233, 183, 72, ${alpha.toFixed(2)})`;
-      } else if (state === "processing") {
+      if (state === "processing") {
         const inSweep = Math.abs(i - sweepIdx) < 9;
         ctx.fillStyle = inSweep
-          ? `rgba(233, 183, 72, ${alpha.toFixed(2)})`
-          : `rgba(244, 243, 234, ${(0.22 + next * 0.42).toFixed(2)})`;
-      } else if (state === "speaking") {
-        ctx.fillStyle = `rgba(167, 216, 193, ${alpha.toFixed(2)})`;
-      } else if (state === "error") {
-        ctx.fillStyle = "rgba(240, 155, 134, 0.65)";
+          ? "rgba(233, 183, 72, 0.92)"
+          : `rgba(244, 243, 234, ${(0.22 + next * 0.45).toFixed(2)})`;
       } else {
-        ctx.fillStyle = `rgba(244, 243, 234, ${(0.25 + next * 0.65).toFixed(2)})`;
+        // Blend warm cream base bars with soft amber acoustic peaks
+        const isPeak = next > 0.46;
+        const alpha = Math.min(0.98, 0.34 + next * 0.64);
+        ctx.fillStyle = isPeak
+          ? `rgba(233, 183, 72, ${alpha.toFixed(2)})`
+          : `rgba(244, 243, 234, ${(0.28 + next * 0.52).toFixed(2)})`;
       }
 
       ctx.fillRect(x, midY - halfH, barW, halfH * 2);
@@ -182,49 +180,36 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
 
   function tick(ts) {
     if (!running) return;
-    if (document.hidden) {
+    if (document.hidden || getReducedMotion() || !isActiveAnimatedState(state)) {
       rafId = null;
+      running = false;
+      drawFrame(ts);
       return;
     }
     drawFrame(ts);
-    if (!getReducedMotion()) {
-      rafId = requestAnimationFrame(tick);
-    } else {
-      rafId = null;
-    }
+    rafId = requestAnimationFrame(tick);
   }
 
-  function startLoop() {
-    if (running && rafId !== null) return;
-    running = true;
-    lastTs = 0;
-    if (getReducedMotion()) {
-      drawFrame(performance.now());
-      return;
-    }
-    if (!document.hidden && rafId === null) {
-      rafId = requestAnimationFrame(tick);
-    }
-  }
-
-  function stopLoop() {
-    running = false;
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
-
-  function onVisibilityChange() {
-    if (document.hidden) {
+  function syncLoop() {
+    const shouldAnimate = isActiveAnimatedState(state) && !getReducedMotion() && !document.hidden;
+    if (!shouldAnimate) {
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         rafId = null;
       }
-    } else if (running && !getReducedMotion() && rafId === null) {
+      running = false;
+      drawFrame(performance.now());
+      return;
+    }
+    running = true;
+    if (rafId === null) {
       lastTs = 0;
       rafId = requestAnimationFrame(tick);
     }
+  }
+
+  function onVisibilityChange() {
+    syncLoop();
   }
 
   document.addEventListener("visibilitychange", onVisibilityChange);
@@ -233,28 +218,24 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
     resizeObs.observe(canvas);
   }
   resize();
-  startLoop();
+  syncLoop();
 
   return {
     setState(nextState, nextAnalyser = null) {
       state = nextState || "idle";
       analyser = nextAnalyser;
-      if (getReducedMotion()) {
-        drawFrame(performance.now());
-      } else if (running && !document.hidden && rafId === null) {
-        rafId = requestAnimationFrame(tick);
-      }
+      syncLoop();
     },
     refresh() {
       resize();
-      if (getReducedMotion()) {
-        drawFrame(performance.now());
-      } else {
-        startLoop();
-      }
+      syncLoop();
     },
     destroy() {
-      stopLoop();
+      running = false;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       document.removeEventListener("visibilitychange", onVisibilityChange);
       if (resizeObs) {
         resizeObs.disconnect();

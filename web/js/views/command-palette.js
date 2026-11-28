@@ -116,7 +116,6 @@ export function openShortcutsSheet() {
     ["Up / Down", t("scQueueNav")],
     ["Ctrl/Cmd + K", t("scPalette")],
     ["?", t("scShortcuts")],
-    ["Space", t("scPtt")],
     ["Esc", t("scEscape")],
   ];
 

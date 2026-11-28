@@ -15,7 +15,7 @@ const STORAGE_KEYS = {
   crewSession: "ng_session_crew",
   callerSession: "ng_session_caller",
   trackingSession: "ng_session_tracking",
-  paneWidths: "ng_dispatcher_panes_v2",
+  paneWidths: "ng_dispatcher_panes_v3",
 };
 
 function restoreSession(role, legacyKey) {
@@ -37,6 +37,10 @@ function readInitialReducedMotion() {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   return false;
+}
+
+export function isManualReducedMotion() {
+  return safeStorageGet(STORAGE_KEYS.reducedMotion, null) === "true";
 }
 
 const state = {
@@ -174,7 +178,7 @@ export function patchLocating(patch) {
 }
 
 export function getSavedPaneWidths() {
-  return safeJsonGet(STORAGE_KEYS.paneWidths, { left: 432, right: 372 });
+  return safeJsonGet(STORAGE_KEYS.paneWidths, { left: 310, right: 340 });
 }
 
 export function savePaneWidths(widths) {

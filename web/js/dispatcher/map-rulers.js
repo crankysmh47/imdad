@@ -1,7 +1,7 @@
 /**
- * Shared map chrome: coordinate ticks & live grid labels along all four edges,
- * architectural registration corners, metric scale bar, cursor coordinate readout,
- * custom accessible control cluster, and locating overlay (scan line + candidate reticles).
+ * Clean map chrome for the Nida-Grid dispatcher Incident map:
+ * Edge-to-edge full-bleed map stage with metric scale bar, coordinate readout,
+ * accessible control cluster, and locating choreography overlay (scan line + candidate reticles).
  * Shared cleanly between the 3D MapLibre map and the 2D Leaflet fallback.
  */
 
@@ -19,27 +19,13 @@ export function createMapChrome({
   onSkipLocating = () => {},
   is3dActive = () => true,
 } = {}) {
-  // Top / bottom / left / right coordinate rulers
-  const rulerTop = el("div", { className: "map-ruler-top", "aria-hidden": "true" });
-  const rulerBottom = el("div", { className: "map-ruler-bottom", "aria-hidden": "true" });
-  const rulerLeft = el("div", { className: "map-ruler-left", "aria-hidden": "true" });
-  const rulerRight = el("div", { className: "map-ruler-right", "aria-hidden": "true" });
-
-  // Four hairline registration corners
-  const corners = [
-    el("span", { className: "map-corner map-corner-tl", "aria-hidden": "true" }),
-    el("span", { className: "map-corner map-corner-tr", "aria-hidden": "true" }),
-    el("span", { className: "map-corner map-corner-bl", "aria-hidden": "true" }),
-    el("span", { className: "map-corner map-corner-br", "aria-hidden": "true" }),
-  ];
-
   // Top-left HUD (locating chip + subtle fallback/DEM notices + aria-live)
   const locatingLive = el("div", { className: "sr-only", "aria-live": "polite", "aria-atomic": "true" });
   const locatingChip = el("div", { className: "map-status-chip is-locating hidden" });
   const noticeChip = el("div", { className: "map-status-chip hidden" });
   const hudTop = el("div", { className: "map-hud-top" }, locatingLive, locatingChip, noticeChip);
 
-  // Right custom map control cluster (>=44px keyboard-accessible buttons)
+  // Right custom map control cluster
   const btn3d = el(
     "button",
     {
@@ -56,14 +42,14 @@ export function createMapChrome({
   const controls = el(
     "div",
     { className: "map-controls", role: "group", "aria-label": "Map controls" },
-    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomIn"), title: t("mapZoomIn"), onClick: onZoomIn }, icon("plus", { size: 16 })),
-    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomOut"), title: t("mapZoomOut"), onClick: onZoomOut }, icon("minus", { size: 16 })),
-    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapResetNorth"), title: t("mapResetNorth"), onClick: onResetNorth }, icon("compass", { size: 16 })),
+    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomIn"), title: t("mapZoomIn"), onClick: onZoomIn }, icon("plus", { size: 15 })),
+    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomOut"), title: t("mapZoomOut"), onClick: onZoomOut }, icon("minus", { size: 15 })),
+    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapResetNorth"), title: t("mapResetNorth"), onClick: onResetNorth }, icon("compass", { size: 15 })),
     btn3d,
-    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapFitBounds"), title: t("mapFitBounds"), onClick: onFitBounds }, icon("fitBounds", { size: 16 }))
+    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapFitBounds"), title: t("mapFitBounds"), onClick: onFitBounds }, icon("fitBounds", { size: 15 }))
   );
 
-  // Bottom scale + coordinate readout (legend lives in the map-panel footer strip)
+  // Bottom-left compact scale + coordinate readout
   const scaleLine = el("span", { className: "map-scale-line" });
   const scaleText = el("span", { className: "mono" }, "1 km");
   const coordReadout = el("span", { className: "mono" }, "33.66444N, 73.08694E");
@@ -76,34 +62,15 @@ export function createMapChrome({
 
   const hudBottom = el("div", { className: "map-hud-bottom" }, readout);
 
-  // Locating choreography overlay layer (scanline + candidate corner-bracket reticles)
+  // Full-bleed locating choreography overlay layer (scanline + candidate reticles)
   const scanline = el("div", { className: "locating-scanline" });
   const reticlesContainer = el("div", {});
   const locatingLayer = el("div", { className: "locating-layer" }, scanline, reticlesContainer);
 
-  stageEl.append(rulerTop, rulerBottom, rulerLeft, rulerRight, ...corners, hudTop, controls, hudBottom, locatingLayer);
+  stageEl.append(hudTop, controls, hudBottom, locatingLayer);
 
   function updateBounds({ west, east, south, north, zoom = 12 }) {
     if (!Number.isFinite(west) || !Number.isFinite(east) || !Number.isFinite(south) || !Number.isFinite(north)) return;
-    const hSteps = 5;
-    const vSteps = 4;
-    clearNode(rulerTop);
-    clearNode(rulerBottom);
-    for (let i = 0; i < hSteps; i++) {
-      const lng = west + ((east - west) * i) / (hSteps - 1);
-      const txt = `${lng.toFixed(3)}E`;
-      rulerTop.appendChild(el("span", {}, txt));
-      rulerBottom.appendChild(el("span", {}, txt));
-    }
-    clearNode(rulerLeft);
-    clearNode(rulerRight);
-    for (let i = 0; i < vSteps; i++) {
-      const lat = north - ((north - south) * i) / (vSteps - 1);
-      const txt = `${lat.toFixed(3)}N`;
-      rulerLeft.appendChild(el("span", { className: "map-ruler-tick-v" }, txt));
-      rulerRight.appendChild(el("span", { className: "map-ruler-tick-v" }, txt));
-    }
-
     // Approximate metric scale bar at Twin Cities latitude (~33.66 deg)
     const metersPerPixel = (156543.03392 * Math.cos((33.66 * Math.PI) / 180)) / Math.pow(2, zoom);
     const targetMeters = metersPerPixel * 72;
@@ -144,7 +111,6 @@ export function createMapChrome({
       return;
     }
 
-    // Status chip + polite aria-live announcement
     clearNode(locatingChip);
     locatingChip.classList.remove("hidden");
 
@@ -180,7 +146,6 @@ export function createMapChrome({
       locatingLive.textContent = statusText;
     }
 
-    // Scanline sweep during scanning phase
     if (frame.phase === "scanning" && !frame.reducedMotion) {
       const w = locatingLayer.clientWidth || 600;
       scanline.style.opacity = "0.85";
@@ -189,7 +154,6 @@ export function createMapChrome({
       scanline.style.opacity = "0";
     }
 
-    // Rolling coordinate decode during matching/converging
     if ((frame.phase === "scanning" || frame.phase === "matching") && frame.target?.coords && !frame.reducedMotion) {
       const [tlng, tlat] = frame.target.coords;
       const jitter = (1 - frame.progress) * 0.04;
@@ -200,7 +164,6 @@ export function createMapChrome({
       coordReadout.textContent = formatCoord(frame.target.coords, 5);
     }
 
-    // Candidate corner-bracket reticles
     clearNode(reticlesContainer);
     if (frame.visibleCandidates && frame.visibleCandidates.length && typeof projectFn === "function" && !frame.reducedMotion) {
       const scale = frame.phase === "converging" ? Math.max(0.55, 1.25 - frame.convergeProgress * 0.65) : 1;
@@ -221,8 +184,8 @@ export function createMapChrome({
             cand.confidence != null ? `${cand.name} ${Math.round(cand.confidence * 100)}%` : cand.name
           )
         );
-        ret.style.left = `${pt.x - 24}px`;
-        ret.style.top = `${pt.y - 20}px`;
+        ret.style.left = `${pt.x}px`;
+        ret.style.top = `${pt.y}px`;
         ret.style.opacity = String(cand.opacity);
         ret.style.transform = `scale(${scale.toFixed(3)})`;
         reticlesContainer.appendChild(ret);
@@ -231,7 +194,7 @@ export function createMapChrome({
   }
 
   function destroy() {
-    for (const node of [rulerTop, rulerBottom, rulerLeft, rulerRight, ...corners, hudTop, controls, hudBottom, locatingLayer]) {
+    for (const node of [hudTop, controls, hudBottom, locatingLayer]) {
       node.remove();
     }
   }

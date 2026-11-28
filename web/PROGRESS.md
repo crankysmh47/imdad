@@ -45,12 +45,12 @@ Last verified: 2026-11-28 (Design restoration in progress)
 ---
 
 ## Section E — Dispatcher Page Rebuild (Priority Order D.3a–D.3h)
-- [x] **DONE** **E.3a** Page layout & drag-resizable panes (`dispatcher-view.js`, `dispatcher.css`)
-- [x] **DONE** **E.3b** Themed voice strip (`voice-strip.js`, `waveform.js`, `audio-capture.js`, `audio-playback.js`) — verified live Urdu Faizabad crash + fire streaming with amber-underlined location phrases
-- [x] **DONE** **E.3c** 2D Leaflet fallback map integrated with coordinate rulers, registration corners, scale bar, custom SVG markers, callout, route & unit animation (`map-rulers.js`, `map-fallback-2d.js`)
-- [x] **DONE** **E.3d** 3D MapLibre GL JS map (`map-3d.js`, `map-style-ops.json`) — verified active 3D OpenFreeMap vector tiles + 3D buildings + AWS/Mapzen Terrarium DEM relief & unobstructed attribution
+- [x] **DONE** **E.3a** Map-first layout & drag-resizable panes (`dispatcher-view.js`, `dispatcher.css`, `queue-pane.js`) — clean 3-column `Incoming reports` queue (`310px` default), expanded full-bleed `Incident map` when no case is selected, collapsible/closable `Incident analysis` right panel (`×`), generous desktop/mobile/RTL breathing room
+- [x] **DONE** **E.3b** Passive Caller Audio & Voice Message Monitor bar (`voice-strip.js`, `waveform.js`, `audio-playback.js`) — removed dispatcher PTT/mic controls; delicate 1.5px vertical hairline acoustic waveform animates smoothly during voice message playback (`Replay`/`Pause`) and live `/api/v1/voice` caller turns (`Caller on line`), paired with Urdu Nastaliq / LTR transcript and amber-underlined location phrases
+- [x] **DONE** **E.3c** 2D Leaflet fallback map integrated with clean metric scale bar, coordinate readout, custom SVG markers, callout, route & unit animation (`map-rulers.js`, `map-fallback-2d.js`)
+- [x] **DONE** **E.3d** 3D MapLibre GL JS map (`map-3d.js`, `map-style-brand-3d.json`) — active 3D OpenFreeMap vector tiles + 3D buildings + AWS/Mapzen Terrarium DEM relief & compact attribution with zero overlap
 - [x] **DONE** **E.3e** Locating animation (`locating-sequence.js`, `gazetteer.js`, `web/data/gazetteer.json`) — verified OSM coordinates, 3.6s skippable single-rAF choreography, reduced-motion mode, Replay locating
-- [x] **DONE** **E.3f** Incident analysis & dispatch panel (`analysis-pane.js`) — verified evidence quotes, hazards, ranked units, busy fixture unit `RWP-A3` disabled, dispatch, fire reassessment, close/refer/reopen + undo toast
+- [x] **DONE** **E.3f** Incident analysis & dispatch panel (`analysis-pane.js`) — clean empty state (hidden until case selected), `×` close button, collapsible `Case disposition`, evidence quotes, hazards, ranked units, busy fixture unit `RWP-A3` disabled, dispatch & undo toast
 - [x] **DONE** **E.3g** Accessibility, reduced motion (OS + persistent in-page toggle), full English/Urdu i18n with logical CSS properties and `<bdi>` isolation, manual pin coordinate form
 - [x] **DONE** **E.3h** Credits & attributions updated, automated unit test suite (`web/tests/run_tests.mjs` — 6/6 passing), `python checks/smoke.py` passing, live browser verification complete, `web/PR_DESCRIPTION.md` written
 

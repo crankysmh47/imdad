@@ -1,18 +1,19 @@
 /**
- * Isolated themed voice strip component for the Nida-Grid dispatcher workstation (Section E4).
- * Owns its state machine (idle, listening, processing, speaking, error), audio capture,
- * gapless 16 kHz playback, WebSocket connection, crafted waveform canvas, and Urdu Nastaliq
- * transcript with amber-underlined location phrases linked to the map.
+ * Passive Caller Audio & Voice Message Monitor for the Nida-Grid dispatcher workstation.
+ * Displays an acoustic hairline waveform and caller voice transcript whenever the dispatcher
+ * reads a voice message or monitors an active live caller turn over /api/v1/voice.
+ * Dispatcher never captures or transmits microphone audio.
  */
 
 import { el, clearNode, formatElapsed } from "../core/utils.js";
 import { icon } from "../core/icons.js";
 import { t } from "../core/i18n.js";
-import { createAudioCapture } from "../audio/audio-capture.js";
 import { createAudioPlayback } from "../audio/audio-playback.js";
 import { createVoiceClient } from "../audio/voice-client.js";
 import { createWaveformRenderer } from "./waveform.js";
 import { matchLocations } from "./gazetteer.js";
+
+const MESSAGE_ANIM_DURATION_MS = 3400;
 
 export function createVoiceStrip({
   getReducedMotion = () => false,
@@ -24,29 +25,30 @@ export function createVoiceStrip({
   onSimulateCallerTurn = null,
   onStateChange = () => {},
 } = {}) {
-  let state = "idle"; // idle | listening | processing | speaking | error
+  let state = "idle"; // idle | playing | call | processing | error
   let errorCode = null;
   let errorText = "";
   let provisionalText = "";
   let finalText = "";
-  let listeningStartedAt = null;
-  let timerInterval = null;
-  let spaceHeld = false;
-  let pressed = false;
-  let starting = false;
-  let turnLimit = null;
+  let hasDemoCaller = false;
   let activeCaseId = null;
   let activeToken = null;
   let destroyed = false;
 
-  const capture = createAudioCapture();
+  let callStartedAt = null;
+  let callTimerInterval = null;
+  let playTimerInterval = null;
+  let playEndTimeout = null;
+  let playStartedMs = 0;
+
   const playback = createAudioPlayback({
     onStateChange: (isSpeaking) => {
       if (destroyed) return;
-      if (isSpeaking && state !== "listening") {
-        setStripState("speaking");
-      } else if (!isSpeaking && state === "speaking") {
-        setStripState("idle");
+      if (isSpeaking) {
+        cancelMessageTimer();
+        setStripState("call");
+      } else if (state === "call") {
+        setStripState(provisionalText ? "processing" : "idle");
       }
     },
   });
@@ -61,7 +63,8 @@ export function createVoiceStrip({
     onPartial: (text) => {
       if (destroyed) return;
       provisionalText = text || "";
-      if (state === "idle" || state === "listening") {
+      cancelMessageTimer();
+      if (state !== "call") {
         setStripState("processing");
       }
       renderTranscript();
@@ -70,16 +73,17 @@ export function createVoiceStrip({
       if (destroyed) return;
       provisionalText = "";
       finalText = turn?.text || "";
-      setStripState("idle");
-      renderTranscript(true);
+      if (finalText) {
+        playMessageAnimation({ animateWords: true });
+      } else {
+        setStripState("idle");
+        renderTranscript(false);
+      }
       onFinalTurn(turn);
     },
     onAudio: (pcmBuffer) => {
       if (destroyed) return;
-      // Never feed playback back into capture
-      if (!capture.isActive()) {
-        playback.enqueuePcm(pcmBuffer);
-      }
+      playback.enqueuePcm(pcmBuffer);
     },
     onError: (detail) => {
       if (destroyed) return;
@@ -88,7 +92,6 @@ export function createVoiceStrip({
     onStatus: (wsStatus) => {
       if (destroyed) return;
       if (wsStatus === "reconnecting" || wsStatus === "error") {
-        stopListening();
         if (activeCaseId) {
           setError("socket", t("voiceErrSocket"));
         }
@@ -101,64 +104,50 @@ export function createVoiceStrip({
   // DOM construction
   const liveAnnouncer = el("div", { className: "sr-only", "aria-live": "polite", "aria-atomic": "true" });
 
-  const micBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "voice-mic-btn",
-      "aria-label": t("voiceIdle"),
-      "aria-pressed": "false",
-    },
-    icon("mic", { size: 20 })
-  );
-
-  const micWrap = el(
+  const signalDot = el("span", { className: "voice-signal-dot", "aria-hidden": "true" });
+  const stateLabelEl = el("div", { className: "voice-state-label" }, t("voiceStandbyTitle"));
+  const subMetaEl = el("div", { className: "voice-sub-meta mono" }, t("voiceStandbySub"));
+  const statusCol = el(
     "div",
-    { className: "voice-mic-wrap" },
-    el("span", { className: "voice-ring", "aria-hidden": "true" }),
-    el("span", { className: "voice-ring", "aria-hidden": "true" }),
-    el("span", { className: "voice-ring", "aria-hidden": "true" }),
-    micBtn
+    { className: "voice-status-col" },
+    el("div", { className: "voice-status-head" }, signalDot, stateLabelEl),
+    subMetaEl
   );
-
-  const stateLabelEl = el("div", { className: "voice-state-label" }, t("voiceIdle"));
-  const timerEl = el("span", { className: "mono" }, "00:00");
-  const hintEl = el("span", {}, t("voiceHintSpace"));
-  const metaWrap = el("div", { className: "voice-meta" }, stateLabelEl, el("div", { className: "voice-timer-row" }, timerEl, hintEl));
 
   const waveCanvas = el("canvas", { className: "voice-wave-canvas", "aria-hidden": "true" });
   const waveBox = el("div", { className: "voice-wave-box" }, waveCanvas);
 
   const transcriptBox = el("div", { className: "voice-transcript-box", "aria-live": "polite" });
 
-  const stopBtn = el(
+  const replayBtn = el(
     "button",
     {
       type: "button",
-      className: "voice-badge-btn",
-      "aria-label": t("voicePause"),
+      className: "voice-badge-btn hidden",
       onClick: () => {
-        stopListening();
-        playback.stopPlayback();
-        if (state !== "error") setStripState("idle");
+        if (state === "playing") {
+          stopMessageAnimation();
+        } else if (finalText) {
+          playMessageAnimation({ animateWords: true });
+        }
       },
     },
-    t("voicePause")
+    t("voiceReplay")
   );
 
-  const clearBtn = el(
+  const simBtn = el(
     "button",
     {
       type: "button",
-      className: "voice-badge-btn",
-      "aria-label": t("voiceClear"),
+      className: "voice-badge-btn voice-badge-btn-amber hidden",
+      title: "Training demo: trigger simulated caller speech turn over /api/v1/voice",
       onClick: () => {
-        provisionalText = "";
-        finalText = "";
-        renderTranscript();
+        if (typeof onSimulateCallerTurn === "function") {
+          onSimulateCallerTurn();
+        }
       },
     },
-    t("voiceClear")
+    t("voiceSimulateCaller")
   );
 
   const retryBtn = el(
@@ -176,34 +165,18 @@ export function createVoiceStrip({
     t("voiceRetry")
   );
 
-  const simBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "voice-badge-btn voice-badge-btn-amber hidden",
-      title: "Training demo: send scripted caller Urdu phrase over /api/v1/voice",
-      onClick: () => {
-        if (typeof onSimulateCallerTurn === "function") {
-          onSimulateCallerTurn();
-        }
-      },
-    },
-    t("voiceSimulateCaller")
-  );
-
-  const controlsWrap = el("div", { className: "voice-controls" }, simBtn, retryBtn, stopBtn, clearBtn);
+  const controlsWrap = el("div", { className: "voice-controls hidden" }, replayBtn, simBtn, retryBtn);
 
   const root = el(
     "section",
     {
       className: "voice-strip",
-      "aria-label": "Voice channel",
+      "aria-label": "Caller audio monitor",
       tabindex: "-1",
       dataset: { state: "idle" },
     },
     liveAnnouncer,
-    micWrap,
-    metaWrap,
+    statusCol,
     waveBox,
     transcriptBox,
     controlsWrap
@@ -211,64 +184,131 @@ export function createVoiceStrip({
 
   const waveform = createWaveformRenderer(waveCanvas, { getReducedMotion });
 
+  function syncControlsVisibility() {
+    const showReplay = Boolean(finalText) && state !== "error";
+    const showSim = getMode() === "fixture" && Boolean(activeCaseId) && hasDemoCaller && typeof onSimulateCallerTurn === "function";
+    const showRetry = state === "error";
+
+    replayBtn.classList.toggle("hidden", !showReplay);
+    replayBtn.textContent = state === "playing" ? t("voicePause") : t("voiceReplay");
+    simBtn.classList.toggle("hidden", !showSim);
+    retryBtn.classList.toggle("hidden", !showRetry);
+
+    controlsWrap.classList.toggle("hidden", !(showReplay || showSim || showRetry));
+  }
+
+  function updateStatusText() {
+    if (state === "error") {
+      stateLabelEl.textContent = t("voiceError");
+      subMetaEl.textContent = errorCode === "socket" ? t("voiceSocketSub") : t("voiceStandbySub");
+      liveAnnouncer.textContent = `${t("voiceError")}: ${errorText}`;
+    } else if (state === "call") {
+      stateLabelEl.textContent = t("voiceCallLive");
+      subMetaEl.textContent = `Live · ${formatElapsed(callStartedAt || new Date().toISOString())}`;
+      liveAnnouncer.textContent = t("voiceCallLive");
+    } else if (state === "processing") {
+      stateLabelEl.textContent = t("voiceProcessing");
+      subMetaEl.textContent = t("voiceLiveUrduSub");
+      liveAnnouncer.textContent = t("voiceProcessing");
+    } else if (state === "playing") {
+      stateLabelEl.textContent = t("voiceMsgTitle");
+      const elapsedSec = Math.min(4, Math.floor((Date.now() - playStartedMs) / 1000));
+      subMetaEl.textContent = `00:0${elapsedSec} / 00:04`;
+      liveAnnouncer.textContent = t("voiceMsgTitle");
+    } else if (activeCaseId && finalText) {
+      stateLabelEl.textContent = t("voiceMsgTitle");
+      subMetaEl.textContent = t("voiceMsgReadySub");
+    } else if (activeCaseId) {
+      stateLabelEl.textContent = t("voiceStandbyTitle");
+      subMetaEl.textContent = t("voiceReadySub");
+    } else {
+      stateLabelEl.textContent = t("voiceStandbyTitle");
+      subMetaEl.textContent = t("voiceStandbySub");
+    }
+    syncControlsVisibility();
+  }
+
+  function cancelCallTimer() {
+    if (callTimerInterval) {
+      clearInterval(callTimerInterval);
+      callTimerInterval = null;
+    }
+  }
+
+  function cancelMessageTimer() {
+    if (playTimerInterval) {
+      clearInterval(playTimerInterval);
+      playTimerInterval = null;
+    }
+    if (playEndTimeout) {
+      clearTimeout(playEndTimeout);
+      playEndTimeout = null;
+    }
+  }
+
   function setStripState(nextState) {
-    state = nextState;
+    state = nextState || "idle";
     root.dataset.state = state;
-    micBtn.setAttribute("aria-pressed", state === "listening" ? "true" : "false");
 
-    const labelMap = {
-      idle: t("voiceIdle"),
-      listening: t("voiceListening"),
-      processing: t("voiceProcessing"),
-      speaking: t("voiceSpeaking"),
-      error: t("voiceError"),
-    };
-    stateLabelEl.textContent = labelMap[state] || state;
-    liveAnnouncer.textContent = state === "error" ? `${labelMap.error}: ${errorText}` : labelMap[state];
+    if (state !== "call") cancelCallTimer();
+    if (state !== "playing") cancelMessageTimer();
 
-    retryBtn.classList.toggle("hidden", state !== "error");
-
-    if (state === "listening") {
-      waveform.setState("listening", capture.getAnalyser());
-      startTimer();
-    } else if (state === "speaking") {
-      waveform.setState("speaking", playback.getAnalyser());
-      stopTimer();
+    if (state === "call") {
+      callStartedAt = new Date().toISOString();
+      cancelCallTimer();
+      callTimerInterval = setInterval(() => {
+        if (!destroyed && state === "call") {
+          subMetaEl.textContent = `Live · ${formatElapsed(callStartedAt)}`;
+        }
+      }, 500);
+      waveform.setState("call", playback.getAnalyser());
+    } else if (state === "playing") {
+      waveform.setState("playing", null);
     } else if (state === "processing") {
       waveform.setState("processing", null);
-      stopTimer();
     } else if (state === "error") {
       waveform.setState("error", null);
-      stopTimer();
     } else {
       waveform.setState("idle", null);
-      stopTimer();
-      timerEl.textContent = "00:00";
     }
+
+    updateStatusText();
     onStateChange(state);
+  }
+
+  function playMessageAnimation({ animateWords = true } = {}) {
+    if (destroyed || !finalText) return;
+    cancelMessageTimer();
+    playStartedMs = Date.now();
+    setStripState("playing");
+    renderTranscript(animateWords);
+
+    playTimerInterval = setInterval(() => {
+      if (!destroyed && state === "playing") {
+        const elapsedSec = Math.min(4, Math.floor((Date.now() - playStartedMs) / 1000));
+        subMetaEl.textContent = `00:0${elapsedSec} / 00:04`;
+      }
+    }, 350);
+
+    playEndTimeout = setTimeout(() => {
+      if (!destroyed && state === "playing") {
+        setStripState("idle");
+      }
+    }, MESSAGE_ANIM_DURATION_MS);
+  }
+
+  function stopMessageAnimation() {
+    cancelMessageTimer();
+    if (state === "playing") {
+      setStripState("idle");
+    }
   }
 
   function setError(code, message) {
     errorCode = code;
     errorText = message;
     setStripState("error");
-    renderTranscript();
-  }
-
-  function startTimer() {
-    stopTimer();
-    listeningStartedAt = new Date().toISOString();
-    timerEl.textContent = "00:00";
-    timerInterval = setInterval(() => {
-      timerEl.textContent = formatElapsed(listeningStartedAt);
-    }, 500);
-  }
-
-  function stopTimer() {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-    }
+    renderTranscript(false);
   }
 
   function renderTranscript(animateWords = false) {
@@ -285,7 +325,13 @@ export function createVoiceStrip({
       return;
     }
 
-    const line = el("div", { className: "voice-transcript-urdu", dir: "rtl", lang: "ur" });
+    const combinedSample = `${finalText} ${provisionalText}`;
+    const isUrdu = /[\u0600-\u06FF]/.test(combinedSample);
+    const line = el("div", {
+      className: isUrdu ? "voice-transcript-urdu" : "voice-transcript-ltr",
+      dir: isUrdu ? "rtl" : "ltr",
+      lang: isUrdu ? "ur" : "en",
+    });
 
     if (finalText) {
       const { spans } = matchLocations(finalText, getGazetteer());
@@ -297,7 +343,7 @@ export function createVoiceStrip({
             "button",
             {
               type: "button",
-              className: animateWords ? "loc-underline voice-word-reveal" : "loc-underline",
+              className: animateWords && !getReducedMotion() ? "loc-underline voice-word-reveal" : "loc-underline",
               dataset: { locationId: entry.id },
               onMouseenter: () => onLocationHover(entry),
               onFocus: () => onLocationHover(entry),
@@ -307,7 +353,7 @@ export function createVoiceStrip({
             },
             str
           );
-          if (animateWords) btn.style.animationDelay = `${Math.min(280, wordOffset * 28)}ms`;
+          if (animateWords && !getReducedMotion()) btn.style.animationDelay = `${Math.min(280, wordOffset * 28)}ms`;
           line.appendChild(btn);
           return wordOffset + 1;
         }
@@ -352,136 +398,49 @@ export function createVoiceStrip({
     transcriptBox.appendChild(line);
   }
 
-  async function startListening() {
-    if (destroyed || starting || pressed || capture.isActive()) return;
-    if (!activeCaseId || !activeToken) {
-      setError("no_case", t("voiceErrNoCase"));
-      return;
-    }
-    if (!wsClient.isReady()) {
-      setError("socket", t("voiceErrSocket"));
-      return;
-    }
-    pressed = true;
-    starting = true;
-    playback.stopPlayback();
-    try {
-      await capture.start((pcmBuf) => {
-        if (pressed) wsClient.sendPcm(pcmBuf);
-      });
-      if (destroyed || !pressed || !wsClient.sendTurnStart()) {
-        capture.stop();
-        pressed = false;
-        return;
-      }
-      setStripState("listening");
-      turnLimit = setTimeout(stopListening, 59000);
-    } catch (err) {
-      capture.stop();
-      if (destroyed || !pressed) return;
-      pressed = false;
-      const code = err?.code || "denied";
-      const msg =
-        code === "no_device"
-          ? t("voiceErrNoDevice")
-          : code === "unsupported"
-          ? t("voiceErrUnsupported")
-          : t("voiceErrDenied");
-      setError(code, msg);
-    } finally {
-      starting = false;
-    }
-  }
-
-  function stopListening() {
-    pressed = false;
-    clearTimeout(turnLimit);
-    if (!capture.isActive()) return;
-    capture.stop();
-    wsClient.sendTurnEnd();
-    if (state === "listening") {
-      setStripState("processing");
-      // Return to idle if no immediate response arrives (dispatcher turns do not trigger ASR per contract)
-      setTimeout(() => {
-        if (!destroyed && state === "processing" && !provisionalText) {
-          setStripState("idle");
-        }
-      }, 900);
-    }
-  }
-
-  // Pointer press-and-hold on mic button
-  const onPointerDown = (evt) => {
-    evt.preventDefault();
-    startListening();
-  };
-  const onPointerUp = () => {
-    stopListening();
-  };
-
-  // Keyboard PTT: Space while voice strip or mic button is focused, Escape to cancel
-  const onKeyDown = (evt) => {
-    if (evt.code === "Space" && !spaceHeld && root.contains(document.activeElement)) {
-      const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
-      evt.preventDefault();
-      spaceHeld = true;
-      startListening();
-    } else if (evt.key === "Escape") {
-      spaceHeld = false;
-      stopListening();
-      playback.stopPlayback();
-      if (state !== "error") setStripState("idle");
-    }
-  };
-  const onKeyUp = (evt) => {
-    if (evt.code === "Space" && spaceHeld) {
-      spaceHeld = false;
-      stopListening();
-    }
-  };
   const onVisibility = () => {
-    if (document.hidden) {
-      spaceHeld = false;
-      stopListening();
+    if (document.hidden && state === "playing") {
+      stopMessageAnimation();
     }
   };
-
-  micBtn.addEventListener("pointerdown", onPointerDown);
-  window.addEventListener("pointerup", onPointerUp);
-  window.addEventListener("pointercancel", onPointerUp);
-  window.addEventListener("blur", onPointerUp);
-  window.addEventListener("keydown", onKeyDown);
-  window.addEventListener("keyup", onKeyUp);
   document.addEventListener("visibilitychange", onVisibility);
 
-  renderTranscript();
+  updateStatusText();
+  renderTranscript(false);
 
   return {
     element: root,
 
-    bindCase({ caseId, token, latestCallerTurnText = "" }) {
+    bindCase({ caseId, token, latestCallerTurnText = "", hasDemoCallerToken = false }) {
       const changed = caseId !== activeCaseId || token !== activeToken;
       activeCaseId = caseId || null;
       activeToken = token || null;
-      simBtn.classList.toggle("hidden", !(getMode() === "fixture" && Boolean(activeCaseId) && typeof onSimulateCallerTurn === "function"));
+      hasDemoCaller = Boolean(hasDemoCallerToken);
+
       if (changed) {
-        stopListening();
         playback.stopPlayback();
+        cancelCallTimer();
+        cancelMessageTimer();
         provisionalText = "";
         finalText = latestCallerTurnText || "";
         errorCode = null;
         errorText = "";
-        setStripState("idle");
-        renderTranscript(false);
         if (activeCaseId && activeToken) {
           wsClient.connect({ caseId: activeCaseId, token: activeToken });
         } else {
           wsClient.disconnect();
         }
+        if (finalText) {
+          playMessageAnimation({ animateWords: true });
+        } else {
+          setStripState("idle");
+          renderTranscript(false);
+        }
       } else if (latestCallerTurnText && latestCallerTurnText !== finalText && !provisionalText) {
         finalText = latestCallerTurnText;
-        renderTranscript(false);
+        playMessageAnimation({ animateWords: true });
+      } else {
+        updateStatusText();
       }
     },
 
@@ -489,6 +448,7 @@ export function createVoiceStrip({
       provisionalText = provisional;
       if (final) finalText = final;
       renderTranscript(animate);
+      updateStatusText();
     },
 
     highlightQuote(quoteText) {
@@ -501,32 +461,27 @@ export function createVoiceStrip({
 
     refreshPrefs() {
       waveform.refresh();
-      hintEl.textContent = t("voiceHintSpace");
-      clearBtn.textContent = t("voiceClear");
+      replayBtn.textContent = state === "playing" ? t("voicePause") : t("voiceReplay");
       retryBtn.textContent = t("voiceRetry");
       simBtn.textContent = t("voiceSimulateCaller");
-      setStripState(state);
+      updateStatusText();
       renderTranscript(false);
     },
 
-    focusMic() {
-      micBtn.focus();
+    replayMessage() {
+      if (finalText) {
+        playMessageAnimation({ animateWords: true });
+      }
+      root.focus();
     },
 
     destroy() {
       destroyed = true;
-      stopListening();
-      stopTimer();
-      capture.stop();
+      cancelCallTimer();
+      cancelMessageTimer();
       playback.destroy();
       wsClient.disconnect();
       waveform.destroy();
-      micBtn.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerUp);
-      window.removeEventListener("blur", onPointerUp);
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("visibilitychange", onVisibility);
     },
   };
