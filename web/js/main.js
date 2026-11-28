@@ -46,7 +46,7 @@ function renderToasts() {
               "button",
               {
                 type: "button",
-                className: "btn btn-compact btn-primary",
+                className: "btn btn-compact btn-amber",
                 onClick: () => {
                   dismissToast(item.id);
                   item.onAction();
@@ -59,12 +59,12 @@ function renderToasts() {
           "button",
           {
             type: "button",
-            className: "btn btn-compact btn-ghost",
-            style: "color:#ECE8DD;",
+            className: "underlined-action",
+            style: "color:#F4F3EA;font-size:0.8rem;",
             "aria-label": "Dismiss notification",
             onClick: () => dismissToast(item.id),
           },
-          "x"
+          "Dismiss"
         )
       )
     );
@@ -75,12 +75,12 @@ function renderToasts() {
 function showPalette() {
   const commands = [
     { label: "Go to Dispatcher desk", shortcut: "#dispatcher", run: () => navigate("dispatcher") },
-    { label: "Go to Caller intake", shortcut: "#caller", run: () => navigate("caller") },
-    { label: "Go to Crew mobile", shortcut: "#crew", run: () => navigate("crew") },
+    { label: "Go to Civilian portal", shortcut: "#caller", run: () => navigate("caller") },
+    { label: "Go to Crew workspace", shortcut: "#crew", run: () => navigate("crew") },
     { label: "Go to Home", shortcut: "#", run: () => navigate("") },
     { label: "Toggle English / Urdu (RTL)", run: () => { updateLang(getState().lang === "en" ? "ur" : "en"); mountRoute(parseRoute()); } },
     { label: "Toggle Reduce motion", run: () => toggleReducedMotion() },
-    { label: "Open Credits and Attributions", run: () => navigate("credits") },
+    { label: "Open Credits", run: () => navigate("credits") },
   ];
 
   if (activeRouteName === "dispatcher" && activeView?.triggerAction) {

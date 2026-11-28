@@ -63,17 +63,7 @@ export function createMapChrome({
     el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapFitBounds"), title: t("mapFitBounds"), onClick: onFitBounds }, icon("fitBounds", { size: 16 }))
   );
 
-  // Bottom legend + scale bar + coordinate readout
-  const legend = el(
-    "div",
-    { className: "map-legend" },
-    el("span", { className: "legend-item" }, el("span", { className: "legend-swatch legend-swatch-scene" }), t("legendScene")),
-    el("span", { className: "legend-item" }, el("span", { className: "legend-swatch legend-swatch-witness" }), t("legendWitness")),
-    el("span", { className: "legend-item" }, el("span", { className: "legend-swatch legend-swatch-avail" }), t("legendAvailable")),
-    el("span", { className: "legend-item" }, el("span", { className: "legend-swatch legend-swatch-busy" }), t("legendBusy")),
-    el("span", { className: "legend-item" }, el("span", { className: "legend-swatch legend-swatch-rec" }), t("legendSelected"))
-  );
-
+  // Bottom scale + coordinate readout (legend lives in the map-panel footer strip)
   const scaleLine = el("span", { className: "map-scale-line" });
   const scaleText = el("span", { className: "mono" }, "1 km");
   const coordReadout = el("span", { className: "mono" }, "33.66444N, 73.08694E");
@@ -84,7 +74,7 @@ export function createMapChrome({
     coordReadout
   );
 
-  const hudBottom = el("div", { className: "map-hud-bottom" }, legend, readout);
+  const hudBottom = el("div", { className: "map-hud-bottom" }, readout);
 
   // Locating choreography overlay layer (scanline + candidate corner-bracket reticles)
   const scanline = el("div", { className: "locating-scanline" });

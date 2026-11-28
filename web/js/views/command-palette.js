@@ -1,6 +1,6 @@
 /**
  * Command Palette (Cmd/Ctrl+K) and Keyboard Shortcuts modal (?) for Nida-Grid.
- * Accessible dialog semantics, Escape close, focus restoration.
+ * Uses restored sentence-case headings, sharp #FBFBF3 buttons, and bordered status chips.
  */
 
 import { el, clearNode } from "../core/utils.js";
@@ -34,7 +34,7 @@ export function openCommandPalette({ commands = [] } = {}) {
     clearNode(listWrap);
     const filtered = commands.filter((c) => !query || c.label.toLowerCase().includes(query) || (c.hint || "").toLowerCase().includes(query));
     if (!filtered.length) {
-      listWrap.appendChild(el("div", { style: "padding:12px;font-size:13px;color:var(--ink-2);" }, "No matching commands."));
+      listWrap.appendChild(el("div", { style: "padding:12px;font-size:0.85rem;color:var(--ink-2);" }, "No matching commands."));
       return;
     }
     for (const cmd of filtered) {
@@ -43,7 +43,7 @@ export function openCommandPalette({ commands = [] } = {}) {
           "button",
           {
             type: "button",
-            className: "btn btn-ghost",
+            className: "btn",
             style: "width:100%;justify-content:space-between;",
             onClick: () => {
               close();
@@ -51,7 +51,7 @@ export function openCommandPalette({ commands = [] } = {}) {
             },
           },
           el("span", {}, cmd.label),
-          cmd.shortcut ? el("span", { className: "chip chip-neutral mono" }, cmd.shortcut) : null
+          cmd.shortcut ? el("span", { className: "status-chip status-chip-neutral mono" }, cmd.shortcut) : null
         )
       );
     }
@@ -81,8 +81,8 @@ export function openCommandPalette({ commands = [] } = {}) {
       el(
         "div",
         { className: "modal-header" },
-        el("strong", { className: "display-title", style: "font-size:1.1rem;" }, t("commandPaletteBtn")),
-        el("button", { type: "button", className: "btn btn-compact btn-ghost", "aria-label": "Close", onClick: close }, icon("close", { size: 15 }))
+        el("strong", { className: "section-heading" }, t("commandPaletteBtn")),
+        el("button", { type: "button", className: "btn btn-compact", "aria-label": "Close", onClick: close }, icon("close", { size: 14 }))
       ),
       el("div", { className: "modal-body" }, searchInput, listWrap)
     )
@@ -137,8 +137,8 @@ export function openShortcutsSheet() {
       el(
         "div",
         { className: "modal-header" },
-        el("strong", { className: "display-title", style: "font-size:1.1rem;" }, t("shortcutsTitle")),
-        el("button", { type: "button", className: "btn btn-compact btn-ghost", "aria-label": "Close", onClick: close }, icon("close", { size: 15 }))
+        el("strong", { className: "section-heading" }, t("shortcutsTitle")),
+        el("button", { type: "button", className: "btn btn-compact", "aria-label": "Close", onClick: close }, icon("close", { size: 14 }))
       ),
       el(
         "div",
@@ -146,9 +146,9 @@ export function openShortcutsSheet() {
         ...rows.map(([keys, desc]) =>
           el(
             "div",
-            { style: "display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line-subtle);" },
-            el("span", { style: "font-size:13px;" }, desc),
-            el("span", { className: "chip chip-neutral mono" }, keys)
+            { style: "display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line-soft);" },
+            el("span", { style: "font-size:0.875rem;" }, desc),
+            el("span", { className: "status-chip status-chip-neutral mono" }, keys)
           )
         )
       )
