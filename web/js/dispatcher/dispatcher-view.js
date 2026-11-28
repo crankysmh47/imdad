@@ -56,6 +56,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   let lastLocatingTarget = null;
   let pendingDropLocalPin = false;
   let activeAnimateRouteUnitId = null;
+  let polling = false;
 
   const locatingCtrl = createLocatingController({
     onPhaseChange: (phase, run) => {
@@ -443,12 +444,15 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   async function pollOnce() {
     const st = getState();
     const session = st.sessions.dispatcher;
-    if (!session || !session.token || destroyed) return;
+    if (!session?.token || destroyed || polling) return;
 
+    polling = true;
     try {
       const { data, latencyMs } = await api.listCases(session.token);
-      if (destroyed) return;
+      if (destroyed || getState().sessions.dispatcher !== session) return;
       const cases = data.cases || [];
+      let queueChanged = JSON.stringify(cases) !== JSON.stringify(st.dispatcher.cases);
+      let selectedChanged = false;
       const seen = st.dispatcher.seenCaseIds;
       const newIds = new Set(st.dispatcher.newCaseIds);
       let newlyArrived = null;
@@ -481,9 +485,15 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
       for (const cid of toFetch) {
         if (destroyed) return;
+        const previous = st.dispatcher.caseDetails[cid];
         try {
           const det = await api.getCase(cid, session.token);
-          if (!destroyed) setCaseDetail(det.data);
+          if (destroyed || getState().sessions.dispatcher !== session) return;
+          if (st.dispatcher.caseDetails[cid] !== previous ||
+              JSON.stringify(det.data) === JSON.stringify(previous)) continue;
+          setCaseDetail(det.data);
+          queueChanged = true;
+          if (st.dispatcher.selectedCaseId === cid) selectedChanged = true;
         } catch (err) {
           if (err.status === 401) throw err;
         }
@@ -493,10 +503,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         const sorted = sortCasesByUrgency(cases, getState().dispatcher.caseDetails);
         await selectCase(sorted[0].case_id, { runLocating: true });
       } else {
-        renderQueue();
-        renderAnalysis();
-        renderSelectedCaseOnMap();
-        bindVoiceToSelectedCase();
+        if (queueChanged) renderQueue();
+        if (selectedChanged) {
+          renderAnalysis();
+          renderSelectedCaseOnMap();
+          bindVoiceToSelectedCase();
+        }
         if (newlyArrived && !getState().dispatcher.selectedCaseId) {
           const det = getState().dispatcher.caseDetails[newlyArrived.case_id];
           if (det) triggerLocatingForCase(det, { variant: "brief" });
@@ -504,6 +516,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       }
     } catch (err) {
       handleApiError(err);
+    } finally {
+      polling = false;
     }
   }
 
@@ -1037,6 +1051,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     renderQueue();
     renderAnalysis();
     if (getSelectedCase()) {
+      bindVoiceToSelectedCase();
       renderSelectedCaseOnMap();
       setTimeout(() => mapEngine && mapEngine.fitIncidentAndUnit(), 250);
     }
