@@ -646,6 +646,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     patchDispatcher({ localPins: nextLocal });
     renderSelectedCaseOnMap();
     renderAnalysis();
+    if (window.innerWidth <= 767) setMobileTabFn?.("case");
     pushToast({ message: t("manualPinNote") });
   }
 
