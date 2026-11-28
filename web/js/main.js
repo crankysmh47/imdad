@@ -1,0 +1,163 @@
+/**
+ * Nida-Grid Frontend Application Entry Point.
+ * Wires hash routing, API health checks, toast stack, global keyboard shortcuts,
+ * and strict view teardown + request abort on navigation.
+ */
+
+import { el, clearNode } from "./core/utils.js";
+import { api } from "./core/api.js";
+import {
+  getState,
+  subscribe,
+  initPreferences,
+  setHealth,
+  updateLang,
+  toggleReducedMotion,
+  dismissToast,
+} from "./core/store.js";
+import { parseRoute, onRouteChange, navigate } from "./core/router.js";
+import { mountLandingView } from "./views/landing-view.js";
+import { mountCallerView } from "./views/caller-view.js";
+import { mountCrewView } from "./views/crew-view.js";
+import { mountLegalView } from "./views/legal-views.js";
+import { mountDispatcherView } from "./dispatcher/dispatcher-view.js";
+import { openCommandPalette, openShortcutsSheet } from "./views/command-palette.js";
+
+const appRoot = document.getElementById("app-root");
+const toastRoot = document.getElementById("toast-root");
+
+let activeView = null;
+let activeRouteName = "";
+
+function renderToasts() {
+  if (!toastRoot) return;
+  clearNode(toastRoot);
+  const toasts = getState().toasts;
+  for (const item of toasts) {
+    const node = el(
+      "div",
+      { className: `toast toast-${item.tone || "neutral"}`, role: "status" },
+      el("span", {}, item.message),
+      el(
+        "div",
+        { style: "display:flex;gap:6px;align-items:center;" },
+        item.actionLabel && item.onAction
+          ? el(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-compact btn-primary",
+                onClick: () => {
+                  dismissToast(item.id);
+                  item.onAction();
+                },
+              },
+              item.actionLabel
+            )
+          : null,
+        el(
+          "button",
+          {
+            type: "button",
+            className: "btn btn-compact btn-ghost",
+            style: "color:#ECE8DD;",
+            "aria-label": "Dismiss notification",
+            onClick: () => dismissToast(item.id),
+          },
+          "x"
+        )
+      )
+    );
+    toastRoot.appendChild(node);
+  }
+}
+
+function showPalette() {
+  const commands = [
+    { label: "Go to Dispatcher desk", shortcut: "#dispatcher", run: () => navigate("dispatcher") },
+    { label: "Go to Caller intake", shortcut: "#caller", run: () => navigate("caller") },
+    { label: "Go to Crew mobile", shortcut: "#crew", run: () => navigate("crew") },
+    { label: "Go to Home", shortcut: "#", run: () => navigate("") },
+    { label: "Toggle English / Urdu (RTL)", run: () => { updateLang(getState().lang === "en" ? "ur" : "en"); mountRoute(parseRoute()); } },
+    { label: "Toggle Reduce motion", run: () => toggleReducedMotion() },
+    { label: "Open Credits and Attributions", run: () => navigate("credits") },
+  ];
+
+  if (activeRouteName === "dispatcher" && activeView?.triggerAction) {
+    commands.unshift(
+      { label: "Replay locating animation", run: () => activeView.triggerAction("replay_locating") },
+      { label: "Fit incident and unit on map", run: () => activeView.triggerAction("fit_map") },
+      { label: "Toggle 2D / 3D map view", run: () => activeView.triggerAction("toggle_3d") },
+      { label: "Focus voice strip microphone", shortcut: "Space", run: () => activeView.triggerAction("focus_voice") }
+    );
+  }
+  openCommandPalette({ commands });
+}
+
+function mountRoute(routeInfo) {
+  api.abortPendingNavigation();
+  if (activeView && typeof activeView.destroy === "function") {
+    activeView.destroy();
+    activeView = null;
+  }
+  clearNode(appRoot);
+  activeRouteName = routeInfo.route;
+
+  if (routeInfo.route === "dispatcher") {
+    activeView = mountDispatcherView(appRoot, {
+      onOpenPalette: showPalette,
+      onOpenShortcuts: () => openShortcutsSheet(),
+    });
+  } else if (routeInfo.route === "caller") {
+    activeView = mountCallerView(appRoot, routeInfo);
+  } else if (routeInfo.route === "crew") {
+    activeView = mountCrewView(appRoot);
+  } else if (routeInfo.route === "credits" || routeInfo.route === "privacy" || routeInfo.route === "terms") {
+    activeView = mountLegalView(appRoot, routeInfo.route);
+  } else {
+    activeView = mountLandingView(appRoot);
+  }
+}
+
+async function checkHealth() {
+  try {
+    const { data, latencyMs } = await api.health({ retries: 1 });
+    setHealth({
+      mode: data.mode || "fixture",
+      ready: Boolean(data.ready),
+      checked: true,
+      online: true,
+      latencyMs,
+    });
+  } catch {
+    setHealth({ ready: false, checked: true, online: false });
+  }
+}
+
+// Global shortcuts: Cmd/Ctrl+K for command palette, ? for shortcut sheet
+window.addEventListener("keydown", (evt) => {
+  if ((evt.metaKey || evt.ctrlKey) && evt.key.toLowerCase() === "k") {
+    evt.preventDefault();
+    showPalette();
+    return;
+  }
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (evt.key === "?" && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
+    evt.preventDefault();
+    openShortcutsSheet();
+  }
+});
+
+initPreferences();
+subscribe((_state, topic) => {
+  if (topic === "toasts") renderToasts();
+});
+
+checkHealth().finally(() => {
+  mountRoute(parseRoute());
+});
+
+onRouteChange((routeInfo) => {
+  mountRoute(routeInfo);
+});

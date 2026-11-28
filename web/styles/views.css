@@ -1,0 +1,277 @@
+/* Nida-Grid Views Stylesheet (Landing, Caller, Tracker, Crew, Legal, Credits)
+ * Warm off-white tonal surfaces, deep green masthead, amber action, rust emergency, hairline borders.
+ */
+
+.app-header {
+  background: var(--forest-1);
+  color: var(--ink-inverse);
+  border-bottom: 1px solid rgba(236, 232, 221, 0.16);
+}
+
+.app-header-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--sp-3) var(--sp-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--ink-inverse);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.35rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--sp-3);
+  color: #C7D1CB;
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.nav-link:hover {
+  color: var(--ink-inverse);
+  border-color: rgba(236, 232, 221, 0.24);
+}
+
+.nav-link[aria-current="page"] {
+  background: var(--forest-3);
+  color: #F0B64A;
+  border-color: rgba(240, 182, 74, 0.45);
+}
+
+/* Persistent tappable 1122 emergency callout bar (Caller & Landing) */
+.emergency-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: var(--target-min);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--rust);
+  color: var(--rust-ink);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: var(--text-sm);
+  border-bottom: 1px solid rgba(17, 34, 27, 0.25);
+}
+
+.emergency-strip:hover {
+  background: var(--rust-hover);
+}
+
+.page-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: var(--sp-6) var(--sp-4) var(--sp-8);
+}
+
+.page-shell-narrow {
+  max-width: 720px;
+}
+
+.surface-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-5);
+}
+
+.surface-sub {
+  background: var(--bg-1);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-4);
+}
+
+/* Landing */
+.hero-block {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: var(--sp-6);
+  padding: var(--sp-6);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  margin-bottom: var(--sp-6);
+}
+
+@media (max-width: 820px) {
+  .hero-block {
+    grid-template-columns: 1fr;
+    padding: var(--sp-4);
+  }
+}
+
+.role-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  flex-wrap: wrap;
+}
+
+/* Caller intake */
+.caller-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: var(--sp-5);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .caller-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.incident-radiogroup {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.incident-tile {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 56px;
+  padding: var(--sp-3);
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-0);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  text-align: start;
+}
+
+.incident-tile[aria-checked="true"] {
+  background: var(--amber-tint);
+  border-color: var(--amber);
+  border-width: 2px;
+  color: var(--ink-0);
+}
+
+.caller-map-box {
+  height: 360px;
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  direction: ltr;
+  background: var(--bg-2);
+}
+
+/* Caller status timeline */
+.status-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  margin-block: var(--sp-4);
+}
+
+@media (max-width: 600px) {
+  .status-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
+.status-step {
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-1);
+  border: 1px solid var(--line-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.status-step.is-done {
+  background: var(--safe-tint);
+  border-color: var(--safe);
+  color: var(--safe-text);
+}
+
+.status-step.is-current {
+  background: var(--amber-tint);
+  border-color: var(--amber);
+  color: var(--amber-text);
+}
+
+/* Simulated WhatsApp preview box */
+.wa-preview {
+  background: var(--safe-tint);
+  border: 1px solid var(--safe);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* Crew mobile card */
+.crew-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.crew-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.app-footer {
+  margin-top: var(--sp-8);
+  padding: var(--sp-4);
+  border-top: 1px solid var(--line-subtle);
+  font-size: var(--text-xs);
+  color: var(--ink-2);
+}
+
+.app-footer-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.app-footer a {
+  color: var(--ink-1);
+  text-decoration: underline;
+}

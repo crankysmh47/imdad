@@ -1,160 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nida-Grid · Starter Contract Console</title>
-  <link rel="stylesheet" href="/styles.css">
+  <title>Nida-Grid | Twin Cities Dispatch Training Desk</title>
+  <link rel="stylesheet" href="/vendor/fonts/fonts.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/styles/base.css">
+  <link rel="stylesheet" href="/styles/views.css">
+  <link rel="stylesheet" href="/styles/dispatcher.css">
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <span class="badge badge-warn">Training Case · Demo Only</span>
-      <h1>Nida-Grid · Starter Contract Console</h1>
-      <p class="subtitle">
-        Same-origin console for <code>/api/v1</code> and <code>/api/v1/voice</code>
-        (see <code>contracts/v1.md</code> and <code>docs/BUILD.md</code>).
-      </p>
-    </div>
-    <div class="header-actions">
-      <span id="health-pill" class="badge">Checking /api/v1/health…</span>
-      <button id="btn-worked-example" class="btn-primary" type="button">Run Worked Example</button>
-    </div>
-  </header>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div id="app-root"></div>
+  <div id="toast-root" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
-  <section class="card credentials">
-    <div>
-      <strong>Fixture credentials</strong> (passcode: <code>fixture</code>):
-      Dispatchers <code>rawalpindi</code>, <code>islamabad</code> ·
-      Crew <code>RWP-A1</code>, <code>RWP-A2</code>, <code>RWP-A3</code> (busy), <code>RWP-F1</code>, <code>RWP-R1</code>,
-      <code>ISB-A1</code>, <code>ISB-A2</code>, <code>ISB-A3</code> (busy), <code>ISB-F1</code>, <code>ISB-R1</code>.
-    </div>
-    <div id="status-banner" class="status-banner" role="status" aria-live="polite"></div>
-  </section>
-
-  <main class="grid">
-    <section id="caller" class="card">
-      <h2>1. Caller / Tracking Link</h2>
-      <div class="row">
-        <label>Desk
-          <select id="caller-desk">
-            <option value="rawalpindi">rawalpindi</option>
-            <option value="islamabad">islamabad</option>
-          </select>
-        </label>
-        <label>Scene Pin [lon, lat]
-          <input id="caller-pin" value="[73.08694, 33.66444]">
-        </label>
-        <label>Witness Pin [lon, lat] or null
-          <input id="caller-witness-pin" value="null">
-        </label>
-      </div>
-      <label>Initial Urdu / Typed Report (or null)
-        <textarea id="caller-text" rows="2" dir="auto">فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔</textarea>
-      </label>
-      <div class="actions">
-        <button id="btn-create-case" type="button">POST /cases</button>
-        <button id="btn-set-pin" type="button">Caller set_pin</button>
-        <button id="btn-refresh-caller" type="button">GET /cases/{id}</button>
-      </div>
-      <div class="meta-row">
-        <label>Case ID <input id="active-case-id" placeholder="NG-..."></label>
-        <label>Caller / Track Token <input id="caller-token" placeholder="Bearer token"></label>
-      </div>
-      <div id="whatsapp-box" class="wa-box hidden"></div>
-      <pre id="caller-out" class="output">{}</pre>
-    </section>
-
-    <section id="dispatcher" class="card">
-      <h2>2. Dispatcher Desk</h2>
-      <div class="row">
-        <label>Desk ID
-          <input id="desk-id" value="rawalpindi">
-        </label>
-        <label>Passcode
-          <input id="desk-pass" type="password" value="fixture">
-        </label>
-        <button id="btn-desk-login" type="button">POST /session</button>
-      </div>
-      <div class="meta-row">
-        <label>Desk Token <input id="desk-token" placeholder="Bearer token"></label>
-        <button id="btn-list-cases" type="button">GET /cases</button>
-        <button id="btn-get-desk-case" type="button">GET /cases/{id}</button>
-      </div>
-      <div class="actions">
-        <button data-case-action="open_review" type="button">open_review</button>
-        <button data-case-action="confirm_pin" type="button">confirm_pin</button>
-        <button data-case-action="review_new_info" type="button">review_new_info</button>
-        <button data-case-action="request_reconnect" type="button">request_reconnect</button>
-      </div>
-      <div class="row">
-        <label>Unit ID <input id="approve-unit" value="RWP-A2"></label>
-        <label>Capability
-          <select id="approve-cap">
-            <option value="ambulance">ambulance</option>
-            <option value="fire">fire</option>
-            <option value="rescue">rescue</option>
-          </select>
-        </label>
-        <label>Revision (blank = manual) <input id="approve-rev" value="1"></label>
-      </div>
-      <div class="row">
-        <label>Reason (manual/override/close/refer/reopen)
-          <input id="desk-reason" placeholder="Optional for proposal, required for manual/close">
-        </label>
-      </div>
-      <div class="actions">
-        <button id="btn-approve" class="btn-primary" type="button">approve</button>
-        <button data-case-action="close" type="button">close</button>
-        <button data-case-action="refer" type="button">refer</button>
-        <button data-case-action="reopen" type="button">reopen</button>
-        <button id="btn-replay-action" type="button">Replay last action_id</button>
-      </div>
-      <pre id="desk-out" class="output">{}</pre>
-    </section>
-
-    <section id="crew" class="card">
-      <h2>3. Crew Mobile View</h2>
-      <div class="row">
-        <label>Unit ID <input id="crew-id" value="RWP-A2"></label>
-        <label>Passcode <input id="crew-pass" type="password" value="fixture"></label>
-        <button id="btn-crew-login" type="button">POST /session</button>
-      </div>
-      <div class="meta-row">
-        <label>Crew Token <input id="crew-token" placeholder="Bearer token"></label>
-        <button id="btn-crew-inbox" type="button">GET /crew/assignments</button>
-      </div>
-      <div class="row">
-        <label>Assignment ID <input id="assignment-id" placeholder="demo-..."></label>
-      </div>
-      <div class="actions">
-        <button data-crew-action="acknowledge" type="button">acknowledge</button>
-        <button data-crew-action="decline" type="button">decline</button>
-        <button data-crew-action="depart" type="button">depart</button>
-        <button data-crew-action="arrive" type="button">arrive</button>
-        <button data-crew-action="clear" type="button">clear</button>
-      </div>
-      <pre id="crew-out" class="output">{}</pre>
-    </section>
-
-    <section id="voice" class="card">
-      <h2>4. Voice Channel (<code>/api/v1/voice</code>)</h2>
-      <div class="row">
-        <label>Participant Role
-          <select id="voice-role">
-            <option value="caller">caller</option>
-            <option value="dispatcher">dispatcher</option>
-          </select>
-        </label>
-        <button id="btn-voice-connect" type="button">Connect &amp; Join</button>
-        <button id="btn-voice-turn" type="button">Send Synthetic PCM Turn</button>
-        <button id="btn-voice-disconnect" type="button">Disconnect</button>
-      </div>
-      <p class="hint">Sends <code>turn_start</code>, 640 bytes of 16 kHz mono PCM, and <code>turn_end</code> using the active Case ID and matching role token.</p>
-      <pre id="voice-log" class="output">Disconnected.</pre>
-    </section>
-  </main>
-
-  <script src="/app.js"></script>
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>
