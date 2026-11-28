@@ -12,13 +12,12 @@
 import { el, formatPktClock } from "../core/utils.js";
 import { logoMark } from "../core/icons.js";
 import { t } from "../core/i18n.js";
-import { getState, updateLang, toggleReducedMotion } from "../core/store.js";
+import { getState, updateLang, toggleReducedMotion, subscribe } from "../core/store.js";
 
 export function renderShell({
   activeTab = "", // "" | "civilian" | "rescue"
   breadcrumb = "",
   onLangChange = () => {},
-  onMotionChange = () => {},
   fluid = false,
 } = {}) {
   const st = getState();
@@ -118,11 +117,28 @@ export function renderShell({
       "aria-pressed": st.reducedMotion ? "true" : "false",
       onClick: () => {
         toggleReducedMotion();
-        onMotionChange();
+
       },
     },
     st.reducedMotion ? `${t("reduceMotion")}: On` : `${t("reduceMotion")}: Off`
   );
+
+  const updateMotion = () => {
+    const reduced = getState().reducedMotion;
+    motionBtn.setAttribute("aria-pressed", String(reduced));
+    motionBtn.textContent = reduced ? t("reduceMotionOn") : t("reduceMotion");
+  };
+  const unsubscribe = subscribe((_state, topic) => { if (topic === "prefs") updateMotion(); });
+  updateMotion();
+
+  const theme = el("select", {
+    className: "shell-theme", "aria-label": t("theme"),
+    onChange: (event) => {
+      document.documentElement.dataset.theme = event.target.value;
+      try { localStorage.setItem("ng_theme", event.target.value); } catch {}
+    },
+  }, ...["system", "light", "dark"].map((value) => el("option", { value }, t("theme" + value[0].toUpperCase() + value.slice(1)))));
+  theme.value = document.documentElement.dataset.theme || "system";
 
   const footer = el(
     "footer",
@@ -134,6 +150,7 @@ export function renderShell({
       el(
         "div",
         { className: "site-footer-links" },
+        el("label", {}, t("theme"), " ", theme),
         motionBtn,
         el("a", { href: "#privacy", className: "underlined-action" }, t("navPrivacy")),
         el("a", { href: "#terms", className: "underlined-action" }, t("navTerms")),
@@ -149,6 +166,7 @@ export function renderShell({
     footer,
     destroy() {
       clearInterval(clockInterval);
+      unsubscribe();
     },
   };
 }

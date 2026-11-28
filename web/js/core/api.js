@@ -162,8 +162,16 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
       return request(`/cases/${encodeURIComponent(caseId)}`, { ...opts, method: "GET", token });
     },
 
-    async shareLocation(path, token, point) {
-      return request(path, { method: "POST", token, body: { point } });
+    async shareLocation(path, token, point, metadata = {}) {
+      return request(path, { method: "POST", token, body: { point, ...metadata } });
+    },
+
+    async transferCase(caseId, token, desk, reason) {
+      return request("/cases/" + encodeURIComponent(caseId) + "/transfer", { method: "POST", token, body: {desk, reason} });
+    },
+
+    async readbackAudio(caseId, id, token) {
+      return request("/cases/" + encodeURIComponent(caseId) + "/readback/" + encodeURIComponent(id), { token });
     },
 
     async caseAction(caseId, token, { action, action_id = uuid(), ...fields }, opts) {
@@ -174,6 +182,9 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
         body: { action, action_id, ...fields },
       });
     },
+
+    async listUnits(token) { return request("/units", { token }); },
+    async saveUnit(token, body) { return request("/units", { token, method: "POST", body }); },
 
     async listCrewAssignments(token, opts) {
       return request("/crew/assignments", { ...opts, method: "GET", token });

@@ -110,6 +110,11 @@ export function subscribe(fn) {
 export function initPreferences() {
   setLang(state.lang);
   applyReducedMotionDom(state.reducedMotion);
+  globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
+    state.reducedMotion = readInitialReducedMotion();
+    applyReducedMotionDom(state.reducedMotion);
+    emit("prefs");
+  });
 }
 
 function applyReducedMotionDom(flag) {

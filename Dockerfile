@@ -6,7 +6,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     NIDA_DB_PATH=/data/nida_grid.sqlite3
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt piper-tts==1.4.1
+ADD https://huggingface.co/rhasspy/piper-voices/resolve/613b6e5ad36ddca4e70e171957291483dc244d9f/ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx /opt/nida-tts/ur_PK-fasih-medium.onnx
+ADD https://huggingface.co/rhasspy/piper-voices/resolve/613b6e5ad36ddca4e70e171957291483dc244d9f/ur/ur_PK/fasih/medium/ur_PK-fasih-medium.onnx.json /opt/nida-tts/ur_PK-fasih-medium.onnx.json
+ENV NIDA_URDU_VOICE=/opt/nida-tts/ur_PK-fasih-medium.onnx
 
 COPY . .
 RUN mkdir -p /data

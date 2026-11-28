@@ -187,6 +187,11 @@ export function createVoiceClient({
     connect,
     disconnect,
     retry,
+    sendConversation(joined) {
+      if (!ready || ws?.readyState !== WebSocket.OPEN) return false;
+      ws.send(JSON.stringify({ type: joined ? "join_conversation" : "leave_conversation" }));
+      return true;
+    },
     sendTurnStart,
     sendPcm,
     sendTurnEnd,

@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS units (
     state TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS unit_names (
+    unit_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     role TEXT NOT NULL,
@@ -137,6 +142,13 @@ CREATE TABLE IF NOT EXISTS events (
     at TEXT NOT NULL,
     actor TEXT NOT NULL,
     detail_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS readbacks (
+    case_id TEXT NOT NULL,
+    readback_id TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    PRIMARY KEY (case_id, readback_id)
 );
 
 CREATE TABLE IF NOT EXISTS actions_log (

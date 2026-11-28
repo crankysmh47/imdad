@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -35,13 +36,19 @@ from backend.db import (
     save_assessment,
     stamp,
 )
+from backend.readback import apply_readbacks, make_readback, readbacks, synthesize
 from backend.routing import fetch_route, rank_candidates
 from backend.simulations import incoming_call, sample_catalog, send_assignment, whatsapp_tracking
-from backend.voice import handle_voice, warmup_asr
+from backend.voice import PEERS, TALKING_DISPATCHERS, handle_voice, warmup_asr
 from location_support import LivePositions
 
 router = APIRouter(prefix="/api/v1")
 positions = LivePositions()
+
+
+def _inside_demo_area(pin):
+    return bool(pin and all(value is not None for value in pin) and 72.90527 <= pin[0] <= 73.25684 and 33.54139 <= pin[1] <= 33.79741)
+
 
 
 def _require_text(value) -> str:
@@ -134,7 +141,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
     )
     if role == "dispatcher":
         candidates = []
-        if shared_row["pin_confirmed"] and pin is not None and shared_row["status"] not in ("closed", "referred"):
+        if shared_row["pin_confirmed"] and _inside_demo_area(pin) and shared_row["status"] not in ("closed", "referred"):
             eligible_rows = conn.execute(
                 """
                 SELECT u.* FROM units u
@@ -168,6 +175,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             "updated_at": case_row["updated_at"],
             "pin": [case_row["pin_lon"], case_row["pin_lat"]] if case_row["pin_lon"] is not None else None,
             "pin_confirmed": bool(case_row["pin_confirmed"]),
+            "outside_coverage": pin is not None and not _inside_demo_area(pin),
             "witness_pin": witness_pin,
             "caller_gps": caller_gps,
             "spoken_scene": spoken_scene,
@@ -176,7 +184,8 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             "linked_cases": linked_children,
             "possible_duplicates": _possible_duplicates(conn, case_row),
             "turns": get_turns(conn, case_id),
-            "assessment": get_latest_assessment(conn, case_id),
+            "assessment": apply_readbacks(get_latest_assessment(conn, case_id), readbacks(conn, case_id)),
+            "readbacks": readbacks(conn, case_id),
             "candidates": candidates,
             "assignments": [_assignment_view(r, live=True) for r in assignment_rows],
             "whatsapp_preview": None,
@@ -208,6 +217,9 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
                 "tracking_path": wa_row["tracking_path"],
                 "expires_at": wa_row["expires_at"],
             }
+        items = readbacks(conn, case_id)
+        view["readback"] = {key: items[-1][key] for key in ("id", "script", "state")} if items else None
+        view["dispatcher_joined"] = case_id in TALKING_DISPATCHERS
         view["witness_pin"] = witness_pin
         view["caller_gps"] = caller_gps
         view["reconnect_requested"] = bool(case_row["reconnect_requested"])
@@ -243,7 +255,8 @@ def share_crew_location(assignment_id: str, data: dict, request: Request):
         point = _parse_point(data["point"]) if "point" in data else _parse_point([])
         if point is not None and row["status"] not in ("acknowledged", "en_route", "arrived"):
             raise HTTPException(409, "Location sharing is unavailable for this assignment.")
-        return {"location": positions.write(("crew", assignment_id), point)}
+        return {"location": positions.write(("crew", assignment_id), point,
+                                            owner=request.headers.get("authorization"), metadata=data)}
 
 
 @router.on_event("startup")
@@ -345,7 +358,7 @@ def sign_in(data: dict):
         if role == "dispatcher" and name in dispatchers:
             desk, unit_id = dispatchers[name], None
         elif role == "crew":
-            unit = conn.execute("SELECT desk, unit_id FROM units WHERE unit_id = ?", (name,)).fetchone()
+            unit = conn.execute("SELECT desk, unit_id FROM units WHERE unit_id = ? AND state != 'retired'", (name,)).fetchone()
             if not unit:
                 raise HTTPException(401, "Incorrect credentials.")
             desk, unit_id = unit["desk"], unit["unit_id"]
@@ -426,6 +439,8 @@ def _prepare_approve(conn: sqlite3.Connection, case_row: sqlite3.Row, data: dict
     if not case_row["pin_confirmed"] or case_row["pin_lon"] is None:
         raise HTTPException(409, "Confirm the caller pin before approval.")
 
+    if not _inside_demo_area([case_row["pin_lon"], case_row["pin_lat"]]):
+        raise HTTPException(409, "Scene is outside the Twin Cities demo coverage.")
     unit_id = _require_text(data.get("unit_id"))
     capability = _require_text(data.get("capability"))
     unit = conn.execute("SELECT * FROM units WHERE unit_id = ?", (unit_id,)).fetchone()
@@ -439,7 +454,7 @@ def _prepare_approve(conn: sqlite3.Connection, case_row: sqlite3.Row, data: dict
     if active:
         raise HTTPException(409, "Unit is ineligible or no longer available.")
 
-    assessment = get_latest_assessment(conn, case_row["case_id"])
+    assessment = apply_readbacks(get_latest_assessment(conn, case_row["case_id"]), readbacks(conn, case_row["case_id"]))
     revision = data.get("revision")
     reason = data.get("reason")
     if revision is None:
@@ -466,20 +481,23 @@ def case_action(case_id: str, data: dict, request: Request):
     with db_conn() as conn:
         actor = actor_for_request(conn, request, "dispatcher", "caller")
         case_row = pick_case_row(conn, case_id, actor)
-        if (action == "set_pin") != (actor["role"] == "caller"):
+        if (action in ("set_pin", "readback_reply", "readback_played")) != (actor["role"] == "caller"):
             raise HTTPException(403, "This action belongs to the other role.")
         if check_idempotency(conn, actor["actor_key"], case_id, action_id, data):
             return _build_case_view(conn, case_row, actor)
 
         if action == "approve":
+            route_pin = (case_row["pin_lon"], case_row["pin_lat"])
             unit_id, capability, revision, reason, eta, source, route = _prepare_approve(conn, case_row, data)
             with immediate_tx(conn):
                 case_row = pick_case_row(conn, case_id, actor)
                 if check_idempotency(conn, actor["actor_key"], case_id, action_id, data):
                     return _build_case_view(conn, case_row, actor)
-                if case_row["status"] in ("closed", "referred") or not case_row["pin_confirmed"] or case_row["linked_to"] is not None:
+                if case_row["status"] in ("closed", "referred") or not case_row["pin_confirmed"] or case_row["linked_to"] is not None or not _inside_demo_area([case_row["pin_lon"], case_row["pin_lat"]]):
                     raise HTTPException(409, "Case cannot be assigned in its current state.")
 
+                if (case_row["pin_lon"], case_row["pin_lat"]) != route_pin:
+                    raise HTTPException(409, "The scene changed while the route was prepared.")
                 unit = conn.execute("SELECT * FROM units WHERE unit_id = ?", (unit_id,)).fetchone()
                 if not unit or unit["desk"] != case_row["desk"] or unit["capability"] != capability or unit["state"] != "available":
                     raise HTTPException(409, "Unit is ineligible or no longer available.")
@@ -557,7 +575,37 @@ def case_action(case_id: str, data: dict, request: Request):
             if status in ("closed", "referred") and action != "reopen":
                 raise HTTPException(409, "Reopen the case first.")
 
-            if action == "set_pin":
+            if action == "correct_readback":
+                assessment = get_latest_assessment(conn, case_id)
+                revision = assessment["revision"] if assessment else None
+                items = readbacks(conn, case_id)
+                if data.get("revision") != revision or data.get("previous") != (items[-1]["id"] if items else None):
+                    raise HTTPException(409, "Review the latest case before sending another correction.")
+                item = make_readback(data, get_turns(conn, case_id), revision)
+                item.update(actor=actor["actor_key"], at=stamp())
+                conn.execute("INSERT INTO readbacks VALUES (?, ?, ?)", (case_id, item["id"], json.dumps(item, ensure_ascii=False)))
+            elif action in ("readback_played", "readback_reply"):
+                items = readbacks(conn, case_id)
+                if not items or items[-1]["id"] != data.get("readback_id"):
+                    raise HTTPException(409, "Read back the latest correction.")
+                item = items[-1]
+                if item["state"] in ("confirmed", "needs_change") and action == "readback_reply":
+                    raise HTTPException(409, "This correction already has a reply.")
+                if action == "readback_reply":
+                    if data.get("reply") not in ("confirmed", "needs_change"):
+                        raise HTTPException(422, "Choose a readback reply.")
+                    item["state"] = data["reply"]
+                    if item["state"] == "confirmed":
+                        latest = get_latest_assessment(conn, case_id)
+                        if latest:
+                            save_assessment(conn, case_id, dict(latest, revision=latest["revision"] + 1))
+                        if item["field"] == "place_text":
+                            conn.execute("UPDATE cases SET pin_confirmed = 0 WHERE case_id = ?", (case_id,))
+                elif item["state"] == "sent":
+                    item["state"] = "played"
+                conn.execute("UPDATE readbacks SET payload_json = ? WHERE case_id = ? AND readback_id = ?",
+                             (json.dumps(item, ensure_ascii=False), case_id, item["id"]))
+            elif action == "set_pin":
                 has_assignments = conn.execute("SELECT 1 FROM assignments WHERE case_id = ? LIMIT 1", (case_id,)).fetchone()
                 if has_assignments:
                     raise HTTPException(409, "The pin is locked after assignment.")
@@ -579,10 +627,12 @@ def case_action(case_id: str, data: dict, request: Request):
                 if status == "received":
                     conn.execute("UPDATE cases SET status = 'under_review' WHERE case_id = ?", (case_id,))
             elif action == "confirm_pin":
-                if case_row["pin_lon"] is None:
-                    raise HTTPException(409, "Wait for the caller to place a pin.")
+                pin = _parse_point(data.get("pin")) if "pin" in data else [case_row["pin_lon"], case_row["pin_lat"]]
+                if not _inside_demo_area(pin):
+                    raise HTTPException(409, "Choose a scene inside the Twin Cities demo coverage.")
                 new_status = "under_review" if status == "received" else status
-                conn.execute("UPDATE cases SET pin_confirmed = 1, status = ? WHERE case_id = ?", (new_status, case_id))
+                conn.execute("UPDATE cases SET pin_confirmed = 1, status = ?, pin_lon = ?, pin_lat = ? WHERE case_id = ?",
+                             (new_status, *pin, case_id))
             elif action == "review_new_info":
                 turns = get_turns(conn, case_id)
                 latest = get_latest_assessment(conn, case_id)
@@ -644,6 +694,89 @@ def case_action(case_id: str, data: dict, request: Request):
         return _build_case_view(conn, updated, actor)
 
 
+@router.post("/cases/{case_id}/transfer")
+async def transfer_case(case_id: str, data: dict, request: Request):
+    desk = data.get("desk")
+    reason = _require_text(data.get("reason"))
+    with db_conn() as conn, immediate_tx(conn):
+        actor = actor_for_request(conn, request, "dispatcher")
+        case = pick_case_row(conn, case_id, actor)
+        if desk not in DESKS or desk == case["desk"]:
+            raise HTTPException(422, "Select the other Twin Cities desk.")
+        if case["status"] in ("closed", "referred") or case["linked_to"] or conn.execute(
+            "SELECT 1 FROM assignments WHERE case_id = ? UNION SELECT 1 FROM cases WHERE linked_to = ?",
+            (case_id, case_id),
+        ).fetchone():
+            raise HTTPException(409, "Transfer only an open case without assignments or linked reports.")
+        conn.execute("UPDATE cases SET desk = ?, pin_confirmed = 0 WHERE case_id = ?", (desk, case_id))
+        append_event(conn, case_id, "transferred", actor["actor_key"], {"from": actor["desk"], "to": desk, "reason": reason})
+    TALKING_DISPATCHERS.discard(case_id)
+    peer = PEERS.pop((case_id, "dispatcher"), None)
+    if peer:
+        try:
+            await peer.close(code=1008)
+        except RuntimeError:
+            pass
+    return {"desk": desk}
+
+
+@router.get("/cases/{case_id}/readback/{readback_id}")
+def readback_audio(case_id: str, readback_id: str, request: Request):
+    with db_conn() as conn:
+        actor = actor_for_request(conn, request, "caller", "dispatcher")
+        pick_case_row(conn, case_id, actor)
+        items = readbacks(conn, case_id)
+        if not items or items[-1]["id"] != readback_id:
+            raise HTTPException(404, "Readback unavailable.")
+        script = items[-1]["script"]
+    return synthesize(script)
+
+
+@router.get("/units")
+def unit_roster(request: Request):
+    with db_conn() as conn:
+        actor = actor_for_request(conn, request, "dispatcher")
+        rows = conn.execute(
+            """SELECT u.*, COALESCE(n.name, u.unit_id) AS name,
+                      a.assignment_id, a.case_id, a.status, a.updated_at
+               FROM units u LEFT JOIN unit_names n USING (unit_id)
+               LEFT JOIN assignments a ON a.unit_id = u.unit_id AND a.status NOT IN ('cleared','declined')
+               WHERE u.desk = ? ORDER BY u.unit_id""", (actor["desk"],),
+        )
+        return {"units": [
+            dict(row) | {"start": [row["start_lon"], row["start_lat"]],
+                         "crew_gps": positions.read(("crew", row["assignment_id"])) if row["assignment_id"] else None}
+            for row in rows
+        ]}
+
+
+@router.post("/units")
+def save_unit(data: dict, request: Request):
+    with db_conn() as conn, immediate_tx(conn):
+        actor = actor_for_request(conn, request, "dispatcher")
+        desk = actor["desk"]
+        unit_id = _require_text(data.get("unit_id")).upper()
+        name = _require_text(data.get("name"))
+        capability = data.get("capability")
+        state = data.get("state")
+        start = _parse_point(data.get("start"))
+        if not re.fullmatch(r"[A-Z0-9-]{2,24}", unit_id) or len(name) > 80 or capability not in ("ambulance", "fire", "rescue") or state not in ("available", "busy", "off_duty", "retired") or not _inside_demo_area(start):
+            raise HTTPException(422, "Supply a valid unit ID, name, service, state and base inside the demo area.")
+        old = conn.execute("SELECT * FROM units WHERE unit_id = ?", (unit_id,)).fetchone()
+        if old:
+            if old["desk"] != desk:
+                raise HTTPException(409, "Unit ID is already in use.")
+            if conn.execute("SELECT 1 FROM assignments WHERE unit_id = ? AND status NOT IN ('cleared','declined')", (unit_id,)).fetchone():
+                raise HTTPException(409, "Resolve the active assignment before editing this unit.")
+        conn.execute(
+            """INSERT INTO units(unit_id, desk, capability, start_lon, start_lat, state) VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(unit_id) DO UPDATE SET capability=excluded.capability, start_lon=excluded.start_lon,
+               start_lat=excluded.start_lat, state=excluded.state""", (unit_id, desk, capability, *start, state),
+        )
+        conn.execute("INSERT OR REPLACE INTO unit_names VALUES (?, ?)", (unit_id, name))
+        return {"unit_id": unit_id}
+
+
 @router.get("/crew/assignments")
 def crew_inbox(request: Request):
     with db_conn() as conn:
@@ -652,7 +785,15 @@ def crew_inbox(request: Request):
             "SELECT * FROM assignments WHERE unit_id = ? ORDER BY rowid ASC",
             (actor["unit_id"],),
         ).fetchall()
-        return {"assignments": [_assignment_view(r, live=True) for r in rows]}
+        assignments = []
+        for row in rows:
+            item = _assignment_view(row, live=True)
+            confirmed = apply_readbacks({"hazards": item["hazards"], "resources": [], "tags": [], "action": "clarify"},
+                                        readbacks(conn, row["case_id"]))
+            item["hazards"] = confirmed["hazards"]
+            item["confirmed_corrections"] = confirmed.get("confirmed_corrections", {})
+            assignments.append(item)
+        return {"assignments": assignments}
 
 
 @router.post("/crew/assignments/{assignment_id}/actions")

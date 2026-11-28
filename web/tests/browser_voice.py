@@ -1,6 +1,8 @@
 """Check that releasing push-to-talk ends a caller turn on the fixture server."""
 
 import argparse
+import json
+import os
 import time
 
 from playwright.sync_api import expect, sync_playwright
@@ -17,7 +19,11 @@ with sync_playwright() as playwright:
     context = browser.new_context(permissions=["microphone"])
     caller = context.new_page()
     caller.goto(f"{base}/#caller")
-    caller.get_by_role("button", name="Call rescue in app").click()
+    caller.get_by_role("button", name="Record voice report").click()
+    stop = caller.get_by_role("button", name="Stop and send")
+    expect(stop).to_be_visible()
+    caller.wait_for_timeout(400)
+    stop.click()
     caller.wait_for_function("sessionStorage.getItem('ng_session_caller')")
     case_id = caller.evaluate("JSON.parse(sessionStorage.getItem('ng_session_caller')).case_id")
     other_tab = context.new_page()
@@ -25,7 +31,24 @@ with sync_playwright() as playwright:
     expect(other_tab.get_by_role("heading", name="Report an incident")).to_be_visible()
     other_tab.close()
 
+    expect(caller.get_by_text("Waiting for a demo dispatcher to join.")).to_be_visible()
+    login = context.request.post(
+        f"{base}/api/v1/session",
+        data={"role": "dispatcher", "id": "rawalpindi", "passcode": os.getenv("NIDA_TEST_PASSCODE", "fixture")},
+    )
+    staff = login.json()
+    token = staff["token"]
+    desk = context.new_page()
+    desk.add_init_script("sessionStorage.setItem('ng_session_dispatcher', " + json.dumps(json.dumps(staff)) + ")")
+    desk.goto(f"{base}/#dispatcher")
+    desk.locator("tr[data-case-id=" + json.dumps(case_id) + "]").click()
+    join = desk.get_by_role("button", name="Join caller conversation", exact=True)
+    join.click()
+    expect(join).to_be_hidden()
+    caller.bring_to_front()
+    caller.get_by_role("button", name="Join voice call").click()
     talk = caller.get_by_role("button", name="Hold to speak Urdu", exact=True)
+    expect(talk).to_be_enabled()
     talk.focus()
     caller.keyboard.down("Space")
     pressed = caller.locator(".voice-inline-box button[aria-pressed=true]")
@@ -34,19 +57,13 @@ with sync_playwright() as playwright:
     caller.keyboard.up("Space")
     expect(pressed).to_have_count(0)
 
-    login = context.request.post(
-        f"{base}/api/v1/session",
-        data={"role": "dispatcher", "id": "rawalpindi", "passcode": "fixture"},
-    )
-    token = login.json()["token"]
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         report = context.request.get(
             f"{base}/api/v1/cases/{case_id}", headers={"Authorization": f"Bearer {token}"}
         ).json()
         turns = [turn for turn in report["turns"] if turn["source"] == "voice"]
-        if turns:
-            assert len(turns) == 1
+        if len(turns) == 2:
             break
         caller.wait_for_timeout(100)
     else:

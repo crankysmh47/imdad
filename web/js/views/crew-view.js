@@ -32,6 +32,7 @@ export function mountCrewView(container) {
   let shellHandle = null;
   let brandMapHandle = null;
   let routeGroup = null;
+  let framedAssignment = null;
   let pollTimer = null;
   let assignments = [];
   let actionBusy = false;
@@ -52,6 +53,9 @@ export function mountCrewView(container) {
     onError: (message) => pushToast({ message, tone: "rust" }),
   });
 
+  const onVisibility = () => { if (document.hidden) gps.stop(); };
+  document.addEventListener("visibilitychange", onVisibility);
+
   function teardown() {
     if (brandMapHandle) {
       brandMapHandle.destroy();
@@ -62,6 +66,7 @@ export function mountCrewView(container) {
       shellHandle = null;
     }
     routeGroup = null;
+    framedAssignment = null;
   }
 
   function cleanupPoll() {
@@ -125,7 +130,7 @@ export function mountCrewView(container) {
           errBox.classList.add("hidden");
           submitBtn.disabled = true;
           try {
-            const { data } = await api.signIn({ role: "crew", id: unitId, passcode });
+            const { data } = await api.signIn({ role: "crew", id: unitInput.value.trim(), passcode: passInput.value });
             setSession("crew", data);
             renderInboxShell();
           } catch (err) {
@@ -384,6 +389,8 @@ export function mountCrewView(container) {
               return el("span", { className: cls }, `${tHazardKey(hk)}: ${tHazardVal(v)}`);
             })
           ),
+          a.confirmed_corrections?.incident_detail ? el("p", {dir: "auto"}, a.confirmed_corrections.incident_detail) : null,
+          a.confirmed_corrections?.place_text ? el("p", {dir: "auto"}, a.confirmed_corrections.place_text) : null,
           a.dispatch_receipt_id
             ? el("div", { className: "field-hint" }, `${t("crewReceipt")}: `, bdiMono(a.dispatch_receipt_id))
             : null,
@@ -419,8 +426,10 @@ export function mountCrewView(container) {
         { color: "#215E46", weight: 3.5, dashArray: route.simulated ? "6 4" : undefined }
       ).addTo(routeGroup);
     }
-    if (pts.length >= 2) brandMapHandle.map.fitBounds(pts, { padding: [44, 44], maxZoom: 15 });
-    else if (pts.length === 1) brandMapHandle.map.setView(pts[0], 14);
+    if (!pts.length || framedAssignment === active.assignment_id) return;
+    framedAssignment = active.assignment_id;
+    if (pts.length >= 2) brandMapHandle.map.fitBounds(pts, { padding: [44, 44], maxZoom: 15, animate: false });
+    else brandMapHandle.map.setView(pts[0], 14, { animate: false });
   }
 
   function renderCurrent() {
@@ -434,6 +443,7 @@ export function mountCrewView(container) {
   return {
     destroy() {
       destroyed = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       gps.stop();
       cleanupPoll();
       teardown();

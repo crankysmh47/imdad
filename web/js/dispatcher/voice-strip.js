@@ -2,12 +2,13 @@
  * Passive Caller Audio & Voice Message Monitor for the Nida-Grid dispatcher workstation.
  * Displays an acoustic hairline waveform and caller voice transcript whenever the dispatcher
  * reads a voice message or monitors an active live caller turn over /api/v1/voice.
- * Dispatcher never captures or transmits microphone audio.
+ * The dispatcher can explicitly join and use push-to-talk.
  */
 
 import { el, clearNode, formatElapsed } from "../core/utils.js";
 import { icon } from "../core/icons.js";
 import { t } from "../core/i18n.js";
+import { createAudioCapture } from "../audio/audio-capture.js";
 import { createAudioPlayback } from "../audio/audio-playback.js";
 import { createVoiceClient } from "../audio/voice-client.js";
 import { createWaveformRenderer } from "./waveform.js";
@@ -53,9 +54,37 @@ export function createVoiceStrip({
     },
   });
 
+  const capture = createAudioCapture();
+  let joined = false;
+  let talking = false;
+  let press = null;
+
+  function stopTalking() {
+    press = null;
+    capture.stop();
+    if (talking) wsClient.sendTurnEnd();
+    talking = false;
+  }
+
+  async function startTalking() {
+    if (press || !joined || !wsClient.isReady()) return;
+    const attempt = {};
+    press = attempt;
+    try {
+      await capture.start((pcm) => { if (talking) wsClient.sendPcm(pcm); });
+      if (press !== attempt) { capture.stop(); return; }
+      talking = wsClient.sendTurnStart();
+      if (!talking) stopTalking();
+    } catch (error) {
+      stopTalking();
+      setError("mic", error.message || t("voiceErrDenied"));
+    }
+  }
+
   const wsClient = createVoiceClient({
     onReady: () => {
       if (destroyed) return;
+      if (joined) wsClient.sendConversation(true);
       if (state === "error" && errorCode === "socket") {
         setStripState("idle");
       }
@@ -83,7 +112,7 @@ export function createVoiceStrip({
     },
     onAudio: (pcmBuffer) => {
       if (destroyed) return;
-      playback.enqueuePcm(pcmBuffer);
+      if (!talking) playback.enqueuePcm(pcmBuffer);
     },
     onError: (detail) => {
       if (destroyed) return;
@@ -92,6 +121,7 @@ export function createVoiceStrip({
     onStatus: (wsStatus) => {
       if (destroyed) return;
       if (wsStatus === "reconnecting" || wsStatus === "error") {
+        stopTalking();
         if (activeCaseId) {
           setError("socket", t("voiceErrSocket"));
         }
@@ -100,6 +130,25 @@ export function createVoiceStrip({
       }
     },
   });
+
+  const joinButton = el("button", { type: "button", className: "btn btn-compact", onClick: () => {
+    if (!wsClient.sendConversation(!joined)) return;
+    joined = !joined;
+    if (!joined) stopTalking();
+    syncConversation();
+  } }, t("joinConversation"));
+  const talkButton = el("button", { type: "button", className: "btn btn-green btn-compact", style: "touch-action:none",
+    onPointerdown: (evt) => { if (evt.button === 0) { evt.currentTarget.setPointerCapture(evt.pointerId); void startTalking(); } },
+    onPointerup: stopTalking, onPointercancel: stopTalking, onLostpointercapture: stopTalking, onBlur: stopTalking,
+    onKeydown: (evt) => { if (["Enter", " "].includes(evt.key)) { evt.preventDefault(); if (!evt.repeat) void startTalking(); } },
+    onKeyup: (evt) => { if (["Enter", " "].includes(evt.key)) stopTalking(); },
+  }, t("voiceHold"));
+  const conversationControls = el("div", { className: "crew-actions" }, joinButton, talkButton);
+  function syncConversation() {
+    conversationControls.classList.toggle("hidden", !activeCaseId);
+    talkButton.classList.toggle("hidden", !joined);
+    joinButton.textContent = t(joined ? "voiceLeave" : "joinConversation");
+  }
 
   // DOM construction
   const liveAnnouncer = el("div", { className: "sr-only", "aria-live": "polite", "aria-atomic": "true" });
@@ -179,7 +228,8 @@ export function createVoiceStrip({
     statusCol,
     waveBox,
     transcriptBox,
-    controlsWrap
+    controlsWrap,
+    conversationControls
   );
 
   const waveform = createWaveformRenderer(waveCanvas, { getReducedMotion });
@@ -399,12 +449,14 @@ export function createVoiceStrip({
   }
 
   const onVisibility = () => {
+    if (document.hidden) stopTalking();
     if (document.hidden && state === "playing") {
       stopMessageAnimation();
     }
   };
   document.addEventListener("visibilitychange", onVisibility);
 
+  syncConversation();
   updateStatusText();
   renderTranscript(false);
 
@@ -418,6 +470,9 @@ export function createVoiceStrip({
       hasDemoCaller = Boolean(hasDemoCallerToken);
 
       if (changed) {
+        stopTalking();
+        joined = false;
+        syncConversation();
         playback.stopPlayback();
         cancelCallTimer();
         cancelMessageTimer();
@@ -476,6 +531,7 @@ export function createVoiceStrip({
     },
 
     destroy() {
+      stopTalking();
       destroyed = true;
       cancelCallTimer();
       cancelMessageTimer();

@@ -88,6 +88,7 @@ export function initBrandLeafletMap(
     attributionControl = true,
     interactive = true,
     maxBounds = null,
+    localAtlas = false,
   } = {}
 ) {
   const L = window.L;
@@ -126,6 +127,20 @@ export function initBrandLeafletMap(
     L.control.scale({ imperial: false, metric: true, position: "bottomleft" }).addTo(map);
   }
 
+  if (localAtlas) map.createPane("localAtlas").style.zIndex = "350";
+  const atlas = localAtlas ? L.imageOverlay("/maps/twincities-low.webp", [
+    [33.54139, 72.90527], [33.79741, 73.25684],
+  ], {
+    interactive: false,
+    pane: "localAtlas",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> &middot; <a href="/maps/CREDITS.md">Bundled atlas</a>',
+  }).addTo(map) : null;
+  const showAtlas = (show) => {
+    if (!atlas || destroyed || show === map.hasLayer(atlas)) return;
+    if (show) atlas.addTo(map);
+    else map.removeLayer(atlas);
+  };
+
   const attachRasterFallback = () => {
     if (destroyed || !map._container) return;
     if (baseLayer && map.hasLayer(baseLayer)) {
@@ -136,10 +151,17 @@ export function initBrandLeafletMap(
       }
     }
     containerEl.classList.add("brand-raster-muted");
-    baseLayer = L.tileLayer("https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", {
+    const raster = L.tileLayer("https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> &middot; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
-    }).addTo(map);
+    });
+    if (atlas) {
+      let failedTile = false;
+      raster.on("loading", () => { failedTile = false; });
+      raster.on("tileerror", () => { failedTile = true; showAtlas(true); });
+      raster.on("load", () => { if (!failedTile) showAtlas(false); });
+    }
+    baseLayer = raster.addTo(map);
   };
 
   if (canUseWebGL()) {
@@ -177,9 +199,14 @@ export function initBrandLeafletMap(
           glMap = glLayer.getMaplibreMap?.() || null;
           if (glMap) {
             let errCount = 0;
+            glMap.once("idle", () => {
+              if (!errCount && baseLayer === glLayer) showAtlas(false);
+            });
             glMap.on("error", () => {
               errCount += 1;
-              if (errCount >= 3 && !destroyed) attachRasterFallback();
+              if (baseLayer !== glLayer || destroyed) return;
+              showAtlas(true);
+              if (errCount >= 3) attachRasterFallback();
             });
           }
           resizeTimer = setTimeout(() => {

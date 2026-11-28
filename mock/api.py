@@ -6,6 +6,8 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from backend.readback import apply_readbacks, make_readback, synthesize
+from backend.voice import TALKING_DISPATCHERS
 from location_support import LivePositions, spoken_location
 
 router = APIRouter(prefix="/api/v1")
@@ -173,7 +175,13 @@ def view(case, actor):
         assignment_view(a, live=role != "tracking", private=role == "dispatcher")
         for a in case["assignments"]
     ]
+    records = case.get("readbacks", [])
+    if role == "dispatcher":
+        result["assessment"] = apply_readbacks(case.get("assessment"), records)
+    if role == "caller" and records:
+        result["readback"] = {k: records[-1][k] for k in ("id", "script", "state")}
     if role != "tracking" and case["status"] not in {"closed", "referred"}:
+        result["dispatcher_joined"] = case["case_id"] in TALKING_DISPATCHERS
         result["caller_gps"] = positions.read(("caller", case["case_id"]))
     return result
 
@@ -203,7 +211,8 @@ def share_crew_location(assignment_id: str, data: dict, request: Request):
     position = point(data["point"]) if "point" in data else point([])
     if position is not None and assignment["status"] not in ("acknowledged", "en_route", "arrived"):
         raise HTTPException(409, "Location sharing is unavailable for this assignment.")
-    return {"location": positions.write(("crew", assignment_id), position)}
+    return {"location": positions.write(("crew", assignment_id), position,
+                                            owner=request.headers.get("authorization"), metadata=data)}
 
 
 def log_key(request, resource, data):
@@ -312,7 +321,7 @@ def case_action(case_id: str, data: dict, request: Request):
     actor = actor_for(request, "dispatcher", "caller")
     case = pick_case(case_id, actor)
     action = require_text(data.get("action"))
-    if (action == "set_pin") != (actor["role"] == "caller"):
+    if (action in ("set_pin", "readback_reply", "readback_played")) != (actor["role"] == "caller"):
         raise HTTPException(403, "This action belongs to the other role.")
     key = log_key(request, case_id, data)
     if key in actions:
@@ -320,7 +329,26 @@ def case_action(case_id: str, data: dict, request: Request):
     status = case["status"]
     if status in {"closed", "referred"} and action != "reopen":
         raise HTTPException(409, "Reopen the case first.")
-    if action == "set_pin":
+    if action == "correct_readback":
+        records = case.setdefault("readbacks", [])
+        revision = (case.get("assessment") or {}).get("revision")
+        if data.get("revision") != revision or data.get("previous") != (records[-1]["id"] if records else None):
+            raise HTTPException(409, "Review the latest case.")
+        records.append(make_readback(data, case["turns"], revision))
+    elif action in ("readback_reply", "readback_played"):
+        records = case.get("readbacks", [])
+        if not records or data.get("readback_id") != records[-1]["id"]:
+            raise HTTPException(409, "Read back the latest correction.")
+        item = records[-1]
+        if action == "readback_reply":
+            if item["state"] in ("confirmed", "needs_change") or data.get("reply") not in ("confirmed", "needs_change"):
+                raise HTTPException(409, "Choose a reply for an open correction.")
+            item["state"] = data["reply"]
+            if item["state"] == "confirmed" and item["field"] == "place_text":
+                case["pin_confirmed"] = False
+        elif item["state"] == "sent":
+            item["state"] = "played"
+    elif action == "set_pin":
         if case["assignments"]:
             raise HTTPException(409, "The pin is locked after assignment.")
         if data.get("pin") is None:
@@ -334,6 +362,8 @@ def case_action(case_id: str, data: dict, request: Request):
         if status == "received":
             case["status"] = "under_review"
     elif action == "confirm_pin":
+        if "pin" in data:
+            case["pin"] = point(data["pin"])
         if case["pin"] is None:
             raise HTTPException(409, "Wait for the caller to place a pin.")
         case["pin_confirmed"] = True
@@ -360,6 +390,67 @@ def case_action(case_id: str, data: dict, request: Request):
         event(case, action, actor["role"], reason=data.get("reason"))
     actions[key] = data
     return view(case, actor)
+
+
+@router.post("/cases/{case_id}/transfer")
+async def transfer_case(case_id: str, data: dict, request: Request):
+    actor = actor_for(request, "dispatcher")
+    case = pick_case(case_id, actor)
+    desk = data.get("desk")
+    reason = require_text(data.get("reason"))
+    if desk not in desks or desk == case["desk"] or case["assignments"] or case["status"] in ("closed", "referred"):
+        raise HTTPException(409, "Transfer an open unassigned case to the other desk.")
+    event(case, "transferred", "dispatcher", reason=reason, from_desk=case["desk"], to=desk)
+    case.update(desk=desk, pin_confirmed=False)
+    TALKING_DISPATCHERS.discard(case_id)
+    peer = peers.pop((case_id, "dispatcher"), None)
+    if peer:
+        try:
+            await peer.close(code=1008)
+        except RuntimeError:
+            pass
+    return {"desk": desk}
+
+
+@router.get("/cases/{case_id}/readback/{readback_id}")
+def readback_audio(case_id: str, readback_id: str, request: Request):
+    case = pick_case(case_id, actor_for(request, "caller", "dispatcher"))
+    rows = case.get("readbacks", [])
+    if not rows or rows[-1]["id"] != readback_id:
+        raise HTTPException(404, "Readback unavailable.")
+    return synthesize(rows[-1]["script"])
+
+
+@router.get("/units")
+def unit_roster(request: Request):
+    actor = actor_for(request, "dispatcher")
+    result = []
+    for unit_id, unit in sorted(units.items()):
+        if unit["desk"] != actor["desk"]:
+            continue
+        active = next((a for a in assignments.values() if a["unit_id"] == unit_id and a["status"] not in ("cleared", "declined")), {})
+        result.append(dict(unit) | {"unit_id": unit_id, "name": unit.get("name", unit_id),
+            "state": unit.get("state", "busy" if unit["busy"] else "available"),
+            "status": active.get("status"), "updated_at": active.get("updated_at"),
+            "crew_gps": positions.read(("crew", active["assignment_id"])) if active else None})
+    return {"units": result}
+
+
+@router.post("/units")
+def save_unit(data: dict, request: Request):
+    actor = actor_for(request, "dispatcher")
+    uid = require_text(data.get("unit_id")).upper()
+    name = require_text(data.get("name"))
+    start = point(data.get("start"))
+    state, capability = data.get("state"), data.get("capability")
+    if not start or capability not in ("ambulance", "fire", "rescue") or state not in ("available", "busy", "off_duty", "retired"):
+        raise HTTPException(422, "Invalid unit.")
+    if uid in units and (units[uid]["desk"] != actor["desk"] or
+       any(a["unit_id"] == uid and a["status"] not in ("cleared", "declined") for a in assignments.values())):
+        raise HTTPException(409, "Unit is unavailable for editing.")
+    units[uid] = {"desk": actor["desk"], "capability": capability, "start": start, "name": name,
+                  "busy": state != "available", "state": state, "eta_seconds": 300, "source": "fixture"}
+    return {"unit_id": uid}
 
 
 @router.get("/crew/assignments")
@@ -433,7 +524,7 @@ async def voice(ws: WebSocket):
         active = False
         while True:
             message = await ws.receive()
-            if message["type"] == "websocket.disconnect":
+            if message["type"] == "websocket.disconnect" or peers.get(connection) is not ws:
                 break
             peer = peers.get((case["case_id"], other))
             if message.get("bytes") is not None:
@@ -445,7 +536,13 @@ async def voice(ws: WebSocket):
             command = control.get("type")
             spoken = sum(turn["source"] == "voice" for turn in case["turns"])
             phrase = CRASH if not spoken and not case["turns"] else FIRE
-            if command == "turn_start":
+            if role == "dispatcher" and command in ("join_conversation", "leave_conversation"):
+                if command == "join_conversation":
+                    TALKING_DISPATCHERS.add(case["case_id"])
+                else:
+                    TALKING_DISPATCHERS.discard(case["case_id"])
+                    active = False
+            elif command == "turn_start":
                 active = True
                 if role == "caller" and peer:
                     await peer.send_json({"type": "partial", "text": phrase[:24]})
@@ -473,3 +570,5 @@ async def voice(ws: WebSocket):
     finally:
         if connection is not None and peers.get(connection) is ws:
             peers.pop(connection, None)
+            if connection[1] == "dispatcher":
+                TALKING_DISPATCHERS.discard(connection[0])

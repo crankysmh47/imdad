@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+GROQ_BASE = "https://api.groq.com/openai/v1"
 PROVIDER_USER_AGENT = "Nida-Grid/1.0"
 _ENV_LOADED = False
 
@@ -31,6 +33,13 @@ def load_env_once() -> None:
             os.environ[key] = val
 
 
+def groq_keys() -> list[str]:
+    load_env_once()
+    values = re.split(r"[,\s]+", os.getenv("GROQ_API_KEYS", "").strip())
+    values.append(os.getenv("GROQ_API_KEY", "").strip())
+    return list(dict.fromkeys(value for value in values if value))
+
+
 def _has_pkg(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
@@ -39,7 +48,7 @@ def resolve_llm_mode() -> tuple[str, str, str, str]:
     """Return (provider, base_url, model, api_key) for incident assessment."""
     load_env_once()
     explicit = os.getenv("NIDA_LLM_PROVIDER", "auto").strip().lower()
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    groq_key = next(iter(groq_keys()), "")
     compat_key = os.getenv("NIDA_LLM_API_KEY", "").strip()
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
 
@@ -49,7 +58,7 @@ def resolve_llm_mode() -> tuple[str, str, str, str]:
         if groq_key:
             return (
                 "openai_compat",
-                "https://api.groq.com/openai/v1",
+                GROQ_BASE,
                 os.getenv("NIDA_LLM_MODEL", "openai/gpt-oss-120b"),
                 groq_key,
             )
@@ -73,7 +82,7 @@ def resolve_asr_mode() -> tuple[str, str, str, str]:
     """Return (provider, base_url, model, api_key) for Urdu speech recognition."""
     load_env_once()
     explicit = os.getenv("NIDA_ASR_PROVIDER", "auto").strip().lower()
-    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    groq_key = next(iter(groq_keys()), "")
     compat_key = (os.getenv("NIDA_ASR_API_KEY") or os.getenv("NIDA_LLM_API_KEY") or "").strip()
     google_key = os.getenv("NIDA_GOOGLE_SPEECH_KEY", "").strip()
 
@@ -83,7 +92,7 @@ def resolve_asr_mode() -> tuple[str, str, str, str]:
         if groq_key:
             return (
                 "openai_compat",
-                "https://api.groq.com/openai/v1",
+                GROQ_BASE,
                 os.getenv("NIDA_ASR_MODEL", "whisper-large-v3"),
                 groq_key,
             )

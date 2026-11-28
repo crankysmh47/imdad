@@ -51,7 +51,7 @@ vercel link --cwd $stage --project nida-grid --yes
 vercel deploy --cwd $stage --prebuilt --prod --yes
 ```
 
-The browser connects to the configured backend for both HTTPS requests and voice WebSockets. The public frontend package contains the backend URL and static assets.
+The browser connects to the configured backend for both HTTPS requests and voice WebSockets. The public frontend package contains the backend URL and static assets. For multiple Groq credentials, set the backend-only `GROQ_API_KEYS` secret to a comma-separated list. Credential rollover can recover from a rejected key. Rate-limit cooldowns apply across keys for the same Groq organization. The Docker image includes the Piper Pakistani Urdu Fasih model for readback. For native local synthesis, install `piper-tts==1.4.1` and set `NIDA_URDU_VOICE` to the pinned model path with its matching JSON configuration alongside it.
 
 ## External libraries and services
 
