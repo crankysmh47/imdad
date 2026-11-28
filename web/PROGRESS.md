@@ -12,9 +12,9 @@ Last verified: 2026-11-28 (Baseline audit before implementation)
 ## Section C — Baseline Frontend Scope
 
 ### Milestone 1: Design System, Shared Components & Caller Intake
-- [ ] **TODO** Design tokens (deep green, amber, warm off-white, rust-red marker, sharp corners, condensed grotesque display face, mono for IDs/times/coords/numbers, tonal steps, hairline borders, 120/200/320ms motion)
+- [x] **DONE** Design tokens (deep green, amber, warm off-white, rust-red marker, sharp corners, condensed grotesque display face, mono for IDs/times/coords/numbers, tonal steps, hairline borders, 120/200/320ms motion) (`web/styles/tokens.css`, `web/styles/base.css`)
 - [x] **DONE** Vendored libraries & fonts under `web/vendor/` (Leaflet 1.9.4, MapLibre GL JS 4.7.1, Barlow Condensed, IBM Plex Sans, IBM Plex Mono, Noto Nastaliq Urdu + licenses & `web/ATTRIBUTIONS.md`)
-- [ ] **TODO** Core architecture modules (`api.js`, `store.js`, `router.js`, `i18n.js`, `icons.js`, `utils.js`, `voice-client.js`)
+- [x] **DONE** Core architecture modules (`api.js`, `store.js`, `router.js`, `i18n.js`, `icons.js`, `utils.js`)
 - [ ] **TODO** Custom incident tiles with inline SVG pictograms and radiogroup semantics
 - [ ] **TODO** Caller report form wired to `/api/v1/cases` (incident type, details, desk auto-suggestion from pin + manual override, scene pin, witness pin, Leaflet 2D map, submit, success state with human case number)
 - [ ] **TODO** Caller validation, double-submit protection, error mapping, persistent tappable "Life-threatening emergency? Call 1122", Urdu RTL across caller flow

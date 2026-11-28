@@ -1,0 +1,136 @@
+/* Nida-Grid Design Tokens
+ * Light surfaces for Caller/Crew/Landing/Legal; Dark Ops surfaces derived from deep green for Dispatcher.
+ * Strict rules: flat fills only, 1px hairline borders, sharp corners (0 or 2px), no pure white, no gradients, no glow.
+ */
+
+:root {
+  /* Brand palette (Light workspace default) */
+  --bg-0: #F4F1E8;
+  --bg-1: #ECE8DD;
+  --bg-2: #E3DEC9;
+  --bg-3: #D8D2BD;
+  --bg-elevated: #F8F6F0;
+
+  /* Brand deep green surfaces for headers / accents */
+  --forest-0: #0B1D16;
+  --forest-1: #10261E;
+  --forest-2: #153127;
+  --forest-3: #1C3E32;
+  --forest-4: #244D3F;
+  --forest-5: #2E5F4E;
+
+  /* Ink (warm dark green-charcoal on light, AA >= 7:1) */
+  --ink-0: #11221B;
+  --ink-1: #2E4239;
+  --ink-2: #52645C;
+  --ink-inverse: #EFECE3;
+
+  /* Hairline borders */
+  --line-subtle: rgba(17, 34, 27, 0.14);
+  --line-strong: rgba(17, 34, 27, 0.28);
+
+  /* Semantic tokens (Light) */
+  --amber: #C47D0E;
+  --amber-hover: #AD6D0A;
+  --amber-ink: #11221B;
+  --amber-text: #844F00;
+  --amber-tint: #EFE4CE;
+
+  --rust: #B53827;
+  --rust-hover: #9B2E1F;
+  --rust-ink: #F5F2EA;
+  --rust-text: #962A1B;
+  --rust-tint: #F1DCD8;
+
+  --safe: #1C6B4B;
+  --safe-ink: #F4F1E8;
+  --safe-text: #15563B;
+  --safe-tint: #D7E8DF;
+
+  --neutral: #5B6861;
+  --neutral-tint: #E2E0D8;
+
+  /* Typography */
+  --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
+  --font-urdu: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif;
+
+  /* Strict type scale */
+  --text-xs: 0.75rem;     /* 12px */
+  --text-sm: 0.875rem;    /* 14px */
+  --text-base: 1rem;      /* 16px */
+  --text-lg: 1.25rem;     /* 20px */
+  --text-xl: 1.5rem;      /* 24px */
+  --text-2xl: 2rem;       /* 32px */
+
+  /* 4px spacing grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Sharp corners */
+  --radius-0: 0px;
+  --radius-sm: 2px;
+
+  /* Single motion language */
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Touch & focus */
+  --target-min: 44px;
+  --focus-ring: 2px solid var(--amber);
+  --focus-offset: 2px;
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-controls: 20;
+  --z-overlay: 40;
+  --z-header: 60;
+  --z-modal: 100;
+  --z-toast: 120;
+}
+
+/* Dispatcher Dark Ops Theme (5+ flat tonal surface steps derived from deep green) */
+[data-theme="ops"] {
+  --bg-0: #0A1913;        /* Level 0: deepest frame & map canvas backing */
+  --bg-1: #0F231B;        /* Level 1: primary panes */
+  --bg-2: #142D23;        /* Level 2: cards & active rows */
+  --bg-3: #1B3A2E;        /* Level 3: interactive surfaces & inputs */
+  --bg-4: #23493B;        /* Level 4: hovered / elevated controls */
+  --bg-elevated: #173328; /* Level 2.5: callouts & drawers */
+
+  --ink-0: #ECE8DD;       /* Warm off-white primary ink (never pure white), AA > 12:1 */
+  --ink-1: #B8C5BD;       /* Secondary label ink, AA > 7:1 */
+  --ink-2: #86998F;       /* Muted metadata ink, AA >= 4.7:1 on bg-1 */
+  --ink-inverse: #0B1D16;
+
+  --line-subtle: rgba(236, 232, 221, 0.12);
+  --line-strong: rgba(236, 232, 221, 0.26);
+
+  --amber: #E5A024;
+  --amber-hover: #F0AE38;
+  --amber-ink: #0A1913;
+  --amber-text: #F0B64A;
+  --amber-tint: #2B2A18;
+
+  --rust: #D44B37;
+  --rust-hover: #E05A46;
+  --rust-ink: #F2EEE4;
+  --rust-text: #F0806E;
+  --rust-tint: #2E1917;
+
+  --safe: #3FA376;
+  --safe-ink: #0A1913;
+  --safe-text: #6CC79C;
+  --safe-tint: #133125;
+
+  --neutral: #86998F;
+  --neutral-tint: #1B2E26;
+}
