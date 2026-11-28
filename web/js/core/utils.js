@@ -217,29 +217,58 @@ export function suggestDeskFromPin(pin) {
   return lat >= boundaryLat ? "islamabad" : "rawalpindi";
 }
 
-export function safeStorageGet(key, fallback = null) {
+export function assignmentRoute(assignment) {
+  const coords = assignment.route?.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) return null;
+  const simulated = assignment.source === "fixture";
+  return {
+    coords: simulated ? buildSimulatedRoute(coords[0], coords.at(-1), 24) : coords,
+    simulated,
+  };
+}
+
+export function suggestedDispatchUnit(caseView) {
+  const covered = new Set((caseView.assignments || [])
+    .filter(({ status }) => status !== "declined" && status !== "cleared")
+    .map(({ capability }) => capability));
+  for (const capability of caseView.assessment?.resources || []) {
+    if (covered.has(capability)) continue;
+    const unit = caseView.candidates?.find((candidate) => candidate.capability === capability);
+    if (unit) return unit;
+  }
+  return null;
+}
+
+export function trackingUrl(path, origin = location.origin) {
+  if (typeof path !== "string" || !path.startsWith("/?")) return null;
+  const url = new URL(path, origin);
+  return url.origin === origin && url.pathname === "/" && url.hash === "#caller" &&
+    url.searchParams.get("track") && url.searchParams.get("case") ? url : null;
+}
+
+export function safeStorageGet(key, fallback = null, storage = "localStorage") {
   try {
-    const v = window.localStorage.getItem(key);
+    const v = window[storage].getItem(key);
     return v === null ? fallback : v;
   } catch {
     return fallback;
   }
 }
 
-export function safeStorageSet(key, value) {
+export function safeStorageSet(key, value, storage = "localStorage") {
   try {
     if (value === null || value === undefined) {
-      window.localStorage.removeItem(key);
+      window[storage].removeItem(key);
     } else {
-      window.localStorage.setItem(key, String(value));
+      window[storage].setItem(key, String(value));
     }
   } catch {
     // Ignore storage quota or privacy-mode errors
   }
 }
 
-export function safeJsonGet(key, fallback = null) {
-  const raw = safeStorageGet(key, null);
+export function safeJsonGet(key, fallback = null, storage = "localStorage") {
+  const raw = safeStorageGet(key, null, storage);
   if (!raw) return fallback;
   try {
     return JSON.parse(raw);
@@ -248,9 +277,9 @@ export function safeJsonGet(key, fallback = null) {
   }
 }
 
-export function safeJsonSet(key, value) {
+export function safeJsonSet(key, value, storage = "localStorage") {
   try {
-    safeStorageSet(key, value === null ? null : JSON.stringify(value));
+    safeStorageSet(key, value === null ? null : JSON.stringify(value), storage);
   } catch {
     // Ignore serialization errors
   }

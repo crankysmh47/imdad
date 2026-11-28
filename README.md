@@ -34,10 +34,10 @@ Open http://127.0.0.1:8001. Use separate browser sessions for the caller, dispat
 ```powershell
 .\.venv\Scripts\python checks/smoke.py
 .\.venv\Scripts\python backend/verify.py
-node web/tests/client.mjs
+node --test web/tests/run_tests.mjs
 ```
 
-The [walkthrough](web/DEMO.md) also lists the Chrome tests. Agency integrations and WhatsApp are simulated in both modes.
+Use the [walkthrough](web/DEMO.md) for the browser checks. Agency integrations and WhatsApp are simulated in both modes.
 
 ## Deploy separately
 
@@ -55,4 +55,4 @@ The browser connects to the configured backend for both HTTPS requests and voice
 
 ## External libraries and services
 
-The app uses FastAPI and Uvicorn, Python's SQLite bindings, Groq for Whisper Large V3 and GPT-OSS 120B, and OSRM for driving estimates. The map uses Leaflet with OpenStreetMap data from OpenFreeMap and OpenMapTiles. See [frontend attributions](web/ATTRIBUTIONS.md) for the map and font licenses.
+The app uses FastAPI and Uvicorn, Python's SQLite bindings, Groq for Whisper Large V3 and GPT-OSS 120B, and OSRM for driving estimates. The frontend uses Leaflet and MapLibre with OpenStreetMap data, OpenFreeMap and OpenMapTiles vector tiles, CARTO raster tiles, and AWS Open Data terrain tiles. See [frontend attributions](web/ATTRIBUTIONS.md) for licenses and service details.

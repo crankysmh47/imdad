@@ -16,7 +16,7 @@ Notes for the backend owner regarding gaps or clarifications between `contracts/
 
 4. **Route geometry & distance on `candidates` vs `assignments`**
    - `Candidate` objects provide `{unit_id, capability, start, eta_seconds, source}` without road geometry, road distance, or alternate routes. `Assignment` objects provide `route` (GeoJSON LineString, 2-point straight line in fixture mode or road geometry in live OSRM mode).
-   - **Client handling:** For unassigned selected candidates (and 2-point fixture routes), the map renders a curved preview path clearly labeled **"Simulated route (training demo)"**. Alternate route comparisons are omitted unless supplied by the API. Straight-line Haversine distance is only displayed if clearly labeled as air-line/approximate or omitted when road distance is unavailable.
+   - **Client handling:** Fixture previews are labeled **"Simulated route (training demo)"**. Live maps draw assignment geometry from the API and omit the line when geometry is unavailable. Straight-line distance is labeled as approximate air distance.
 
 5. **Busy / ineligible roster units in `candidates`**
    - `GET /api/v1/cases/{case_id}` filters `candidates` to available units only after `pin_confirmed` is true, omitting busy units (`RWP-A3`, `ISB-A3`) from the payload.
@@ -29,3 +29,5 @@ Notes for the backend owner regarding gaps or clarifications between `contracts/
 7. **Voice channel role behavior (`WS /api/v1/voice`)**
    - Per `contracts/v1.md`, only caller turns produce ASR `partial`/`final` events; dispatcher speech is relayed to the caller and never sent to ASR.
    - **Client handling:** The dispatcher voice strip connects as `dispatcher` over `/api/v1/voice`, streams 16 kHz mono signed 16-bit LE PCM on push-to-talk, and plays incoming caller PCM while rendering `partial`/`final` transcripts. In `fixture` mode only, an optional **"Training demo: trigger scripted caller turn"** action (also used by the 60-second demo walkthrough) drives a genuine `/api/v1/voice` caller peer socket using the demo case's caller token so judges can experience the full voice-to-map locating sequence on a single screen without altering the protocol.
+
+The live dispatcher also supports the existing `GET /handover` endpoint and `link_case` action when the server offers related cases.

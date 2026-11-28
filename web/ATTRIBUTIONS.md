@@ -14,10 +14,10 @@ Nida-Grid is a **training prototype** for Rawalpindi and Islamabad dispatch desk
 
 | Typeface | Role | License |
 | --- | --- | --- |
-| **Barlow Condensed** | Sentence-case display & headings | SIL OFL 1.1 (`web/vendor/fonts/OFL-1.1.txt`) |
-| **Barlow** | UI labels, body copy, controls | SIL OFL 1.1 (`web/vendor/fonts/OFL-1.1.txt`) |
-| **Courier Prime** | Clock, ticket IDs, coordinates, map edge/legend labels | SIL OFL 1.1 (`web/vendor/fonts/OFL-1.1.txt`) |
-| **Noto Nastaliq Urdu** | Urdu RTL caller intake & live transcript | SIL OFL 1.1 (`web/vendor/fonts/OFL-1.1.txt`) |
+| **Barlow Condensed** | Sentence-case display & headings | [SIL OFL 1.1](vendor/fonts/OFL-Barlow.txt) |
+| **Barlow** | UI labels, body copy, controls | [SIL OFL 1.1](vendor/fonts/OFL-Barlow.txt) |
+| **Courier Prime** | Clock, ticket IDs, coordinates, map edge/legend labels | [SIL OFL 1.1](vendor/fonts/OFL-Courier-Prime.txt) |
+| **Noto Nastaliq Urdu** | Urdu RTL caller intake & live transcript | [SIL OFL 1.1](vendor/fonts/OFL-Noto-Nastaliq-Urdu.txt) |
 
 ## Map Data, Vector Tiles & Terrain (Runtime External Sources)
 

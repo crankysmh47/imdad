@@ -8,12 +8,18 @@ const VALID_ROUTES = new Set(["", "caller", "dispatcher", "crew", "credits", "pr
 
 const ALIASES = {
   civilian: "caller",
+  report: "caller",
+  ticket: "caller",
   rescue: "dispatcher",
+  staff: "dispatcher",
+  queue: "dispatcher",
+  desk: "dispatcher",
 };
 
 export function parseRoute(loc = window.location) {
   const rawHash = (loc.hash || "").replace(/^#\/?/, "").split("?")[0].trim().toLowerCase();
-  const normalized = ALIASES[rawHash] || rawHash;
+  const legacyRoute = rawHash.split("/")[0];
+  const normalized = ALIASES[legacyRoute] || rawHash;
   const params = new URLSearchParams(loc.search || "");
   const track = params.get("track");
   const caseId = params.get("case");

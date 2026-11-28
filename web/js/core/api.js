@@ -1,6 +1,6 @@
 /**
  * Single contract-aligned HTTP API client for Nida-Grid (/api/v1).
- * Same-origin relative URLs only. Supports timeouts, abort on navigation,
+ * Supports same-origin and split hosting, timeouts, abort on navigation,
  * safe-request (GET) retry with exponential backoff, and structured error mapping.
  */
 
@@ -31,6 +31,7 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
 
   async function request(path, { method = "GET", token = "", body = undefined, timeoutMs = defaultTimeoutMs, signal = null, retries = undefined } = {}) {
     const isSafe = method === "GET" || method === "HEAD";
+    const navigation = navController.signal;
     const maxRetries = retries !== undefined ? retries : isSafe ? 2 : 0;
     let attempt = 0;
 
@@ -40,10 +41,10 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
       const onNavAbort = () => reqController.abort();
       const onExternalAbort = () => reqController.abort();
 
-      if (navController.signal.aborted) {
+      if (navigation.aborted) {
         reqController.abort();
       } else {
-        navController.signal.addEventListener("abort", onNavAbort, { once: true });
+        navigation.addEventListener("abort", onNavAbort, { once: true });
       }
       if (signal) {
         if (signal.aborted) reqController.abort();
@@ -120,7 +121,7 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
           code: isTimeout ? "TIMEOUT" : "NETWORK",
         });
       } finally {
-        navController.signal.removeEventListener("abort", onNavAbort);
+        navigation.removeEventListener("abort", onNavAbort);
         if (signal) signal.removeEventListener("abort", onExternalAbort);
       }
     }
@@ -151,6 +152,10 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
 
     async listCases(token, opts) {
       return request("/cases", { ...opts, method: "GET", token });
+    },
+
+    async handover(token, opts) {
+      return request("/handover", { ...opts, method: "GET", token });
     },
 
     async getCase(caseId, token, opts) {

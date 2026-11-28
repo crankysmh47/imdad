@@ -17,6 +17,7 @@ import {
   formatEta,
   formatTimestamp,
   haversineKm,
+  suggestedDispatchUnit,
 } from "../core/utils.js";
 import { icon, iconForCapability } from "../core/icons.js";
 import { t, tStatus, tUrgency, tHazardKey, tHazardVal } from "../core/i18n.js";
@@ -41,6 +42,8 @@ export function createAnalysisPane({
   onHoverEvidence = () => {},
   onRefreshCase = () => {},
   onClose = () => {},
+  onLinkCase = () => {},
+  onOpenCase = () => {},
 } = {}) {
   let overrideReasonText = "";
   let dispositionReasonText = "";
@@ -87,6 +90,9 @@ export function createAnalysisPane({
     closeBtn.classList.remove("hidden");
 
     const assessment = caseView.assessment || null;
+    const hasNewCallerTurn = (caseView.turns || []).some(
+      (turn) => turn.role === "caller" && turn.seq > (assessment?.through_seq ?? 0)
+    );
     const tags = assessment?.tags || [];
     const gaz = getGazetteer();
     const landmarkEntry = caseView.pin ? nearestLandmark(caseView.pin, gaz) : null;
@@ -289,7 +295,12 @@ export function createAnalysisPane({
         el(
           "div",
           { style: "display:flex;gap:12px;flex-wrap:wrap;padding-top:4px;" },
-          el("button", { type: "button", className: "btn btn-compact", onClick: onReviewNewInfo }, t("reviewNewInfoBtn")),
+          el("button", {
+            type: "button",
+            className: "btn btn-compact",
+            disabled: !hasNewCallerTurn || caseView.status === "closed" || caseView.status === "referred",
+            onClick: onReviewNewInfo,
+          }, t("reviewNewInfoBtn")),
           el("button", { type: "button", className: "underlined-action", style: "font-size:0.8125rem;", onClick: onRequestReconnect }, t("requestReconnectBtn"))
         )
       )
@@ -333,9 +344,7 @@ export function createAnalysisPane({
 
     // 4. Ranked units + one primary soft-amber Dispatch CTA
     const candidates = caseView.candidates || [];
-    const recommendedCap = assessment?.resources?.[0] || null;
-    const recommendedUnit =
-      (recommendedCap && candidates.find((c) => c.capability === recommendedCap)) || candidates[0] || null;
+    const recommendedUnit = suggestedDispatchUnit(caseView);
     const effectiveSelectedId =
       candidates.some((c) => c.unit_id === selectedUnitId) ? selectedUnitId : recommendedUnit?.unit_id || null;
     const selectedUnit = candidates.find((c) => c.unit_id === effectiveSelectedId) || null;
@@ -343,7 +352,7 @@ export function createAnalysisPane({
     const needsManualReason =
       !assessment ||
       assessment.revision == null ||
-      (selectedUnit && !(assessment.resources || []).includes(selectedUnit.capability));
+      (selectedUnit && selectedUnit.capability !== recommendedUnit?.capability);
 
     const unitsSec = el(
       "div",
@@ -544,6 +553,23 @@ export function createAnalysisPane({
     );
     if (isClosedOrReferred) dispDetails.open = true;
     scroll.appendChild(dispDetails);
+
+    const related = [
+      ...(caseView.linked_to ? [caseView.linked_to] : []),
+      ...(caseView.linked_cases || []),
+    ];
+    const duplicates = caseView.linked_to ? [] : caseView.possible_duplicates || [];
+    if (related.length || duplicates.length) {
+      scroll.appendChild(el("details", { className: "analysis-section" },
+        el("summary", {}, "Related reports"),
+        ...related.map((id) => el("div", {},
+          el("button", { type: "button", className: "underlined-action", onClick: () => onOpenCase(id) },
+            formatHumanCaseId(id, caseView.desk)))),
+        ...duplicates.map(({ case_id, distance_meters }) => el("div", {},
+          el("button", { type: "button", className: "underlined-action", onClick: () => onLinkCase(case_id) },
+            `Link ${formatHumanCaseId(case_id, caseView.desk)} (${distance_meters} m)`))),
+      ));
+    }
 
     // 7. Audit event history
     if (Array.isArray(caseView.events) && caseView.events.length) {

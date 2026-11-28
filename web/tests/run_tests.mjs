@@ -14,11 +14,35 @@ import { resampleMono, encodePcm16LE, float32ToPcm16k, decodePcm16LE, TARGET_SAM
 import { normalizeText, matchLocations, nearestLandmark } from "../js/dispatcher/gazetteer.js";
 import { createLocatingController, LOCATING_PHASES } from "../js/dispatcher/locating-sequence.js";
 import { createApiClient, ApiError } from "../js/core/api.js";
-import { formatHumanCaseId, suggestDeskFromPin, buildSimulatedRoute, formatEta, haversineKm } from "../js/core/utils.js";
+import { assignmentRoute, trackingUrl, suggestedDispatchUnit, formatHumanCaseId, suggestDeskFromPin, buildSimulatedRoute, formatEta, haversineKm } from "../js/core/utils.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gazetteerData = JSON.parse(readFileSync(join(__dirname, "../data/gazetteer.json"), "utf-8"));
 const entries = gazetteerData.entries;
+
+test("tracking links stay on the frontend and live routes use supplied geometry", () => {
+  const origin = "https://nida-grid.test";
+  const path = "/?track=demo&case=NG-demo#caller";
+  assert.equal(trackingUrl(path, origin).href, origin + path);
+  assert.equal(trackingUrl("//elsewhere.test" + path, origin), null);
+  assert.equal(trackingUrl("/?track=demo#caller", origin), null);
+  const coordinates = [[73.08, 33.65], [73.09, 33.66]];
+  assert.deepEqual(assignmentRoute({ source: "osrm", route: { coordinates } }), { coords: coordinates, simulated: false });
+  assert.equal(assignmentRoute({ source: "unavailable", start: coordinates[0], pin: coordinates[1] }), null);
+});
+
+test("a reassessed fire takes priority once the requested ambulance is en route", () => {
+  const ambulance = { unit_id: "RWP-A2", capability: "ambulance" };
+  const fire = { unit_id: "RWP-F1", capability: "fire" };
+  const caseView = {
+    assessment: { resources: ["ambulance", "fire"] },
+    candidates: [ambulance, fire],
+    assignments: [{ capability: "ambulance", status: "en_route" }],
+  };
+  assert.equal(suggestedDispatchUnit(caseView), fire);
+  caseView.assignments[0].status = "declined";
+  assert.equal(suggestedDispatchUnit(caseView), ambulance);
+});
 
 test("PCM resampler downsamples 48kHz to 16kHz with exact 3:1 length and even byte count", () => {
   const input = new Float32Array(4800); // 100ms at 48kHz
