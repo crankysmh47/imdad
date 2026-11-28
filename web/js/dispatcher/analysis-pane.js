@@ -43,6 +43,7 @@ export function createAnalysisPane({
   onDispatch = () => {},
   onDisposition = () => {},
   onSetLocalPin = () => {},
+  onPickMapPin = () => {},
   onHoverEvidence = () => {},
   onRefreshCase = () => {},
   onClose = () => {},
@@ -185,6 +186,9 @@ export function createAnalysisPane({
         { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;" },
         (!caseView.pin_confirmed || localPin) && (caseView.pin || localPin) && caseView.status !== "closed" && caseView.status !== "referred"
           ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: () => onConfirmPin(localPin) }, t("confirmPinBtn"))
+          : null,
+        caseView.status !== "closed" && caseView.status !== "referred"
+          ? el("button", { type: "button", className: "btn btn-compact", onClick: onPickMapPin }, t("pickMapPin"))
           : null,
         el("button", { type: "button", className: "btn btn-compact", onClick: onReplayLocating }, t("replayLocating")),
         el(
