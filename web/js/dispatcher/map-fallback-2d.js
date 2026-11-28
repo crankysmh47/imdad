@@ -101,6 +101,8 @@ export function createMapFallback2D({
     localAtlas: true,
   });
   const map = brandHandle.map;
+  const hasSize = () => containerEl.clientWidth > 0 && containerEl.clientHeight > 0;
+  const canAnimate = () => hasSize() && !getReducedMotion();
 
   const markerLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
@@ -300,7 +302,7 @@ export function createMapFallback2D({
     stopMotion: () => map.stop(),
     flyToDesk(desk) {
       const cfg = DESK_CENTERS[desk] || DESK_CENTERS.rawalpindi;
-      if (getReducedMotion()) {
+      if (!canAnimate()) {
         map.setView([cfg.center[1], cfg.center[0]], Math.round(cfg.zoom), { animate: false });
       } else {
         map.flyTo([cfg.center[1], cfg.center[0]], Math.round(cfg.zoom), { duration: 0.7 });
@@ -308,18 +310,19 @@ export function createMapFallback2D({
     },
     flyOverview() {
       const cfg = DESK_CENTERS.overview;
-      if (getReducedMotion()) map.setView([cfg.center[1], cfg.center[0]], 11, { animate: false });
+      if (!canAnimate()) map.setView([cfg.center[1], cfg.center[0]], 11, { animate: false });
       else map.flyTo([cfg.center[1], cfg.center[0]], 11, { duration: 0.7 });
     },
     flyLock(coords) {
       if (!Array.isArray(coords)) return;
-      if (getReducedMotion()) {
+      if (!canAnimate()) {
         map.setView([coords[1], coords[0]], 15, { animate: false });
       } else {
         map.flyTo([coords[1], coords[0]], 15, { duration: 0.9 });
       }
     },
     fitIncidentAndUnit() {
+      if (!hasSize()) return;
       const pts = [];
       if (lastIncidentPin) pts.push([lastIncidentPin[1], lastIncidentPin[0]]);
       if (lastUnitPin) pts.push([lastUnitPin[1], lastUnitPin[0]]);
