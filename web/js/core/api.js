@@ -166,6 +166,14 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
       return request(path, { method: "POST", token, body: { point, ...metadata } });
     },
 
+    async addPhoto(caseId, token, image) {
+      return request("/cases/" + encodeURIComponent(caseId) + "/photos", { method: "POST", token, body: {image} });
+    },
+
+    async caseMedia(caseId, token, kind, id) {
+      return request("/cases/" + encodeURIComponent(caseId) + "/media/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), { token });
+    },
+
     async transferCase(caseId, token, desk, reason) {
       return request("/cases/" + encodeURIComponent(caseId) + "/transfer", { method: "POST", token, body: {desk, reason} });
     },

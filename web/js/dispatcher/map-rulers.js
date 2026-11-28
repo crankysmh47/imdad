@@ -2,7 +2,6 @@
  * Clean map chrome for the Nida-Grid dispatcher Incident map:
  * Edge-to-edge full-bleed map stage with metric scale bar, coordinate readout,
  * accessible control cluster, and locating choreography overlay (scan line + candidate reticles).
- * Shared cleanly between the 3D MapLibre map and the 2D Leaflet fallback.
  */
 
 import { el, clearNode, formatCoord } from "../core/utils.js";
@@ -13,11 +12,8 @@ export function createMapChrome({
   stageEl,
   onZoomIn = () => {},
   onZoomOut = () => {},
-  onResetNorth = () => {},
-  onToggle3d = () => {},
   onFitBounds = () => {},
   onSkipLocating = () => {},
-  is3dActive = () => true,
 } = {}) {
   // Top-left HUD (locating chip + subtle fallback/DEM notices + aria-live)
   const locatingLive = el("div", { className: "sr-only", "aria-live": "polite", "aria-atomic": "true" });
@@ -26,26 +22,11 @@ export function createMapChrome({
   const hudTop = el("div", { className: "map-hud-top" }, locatingLive, locatingChip, noticeChip);
 
   // Right custom map control cluster
-  const btn3d = el(
-    "button",
-    {
-      type: "button",
-      className: "map-ctrl-btn",
-      "aria-label": t("mapToggle3d"),
-      "aria-pressed": is3dActive() ? "true" : "false",
-      title: t("mapToggle3d"),
-      onClick: onToggle3d,
-    },
-    is3dActive() ? "3D" : "2D"
-  );
-
   const controls = el(
     "div",
     { className: "map-controls", role: "group", "aria-label": "Map controls" },
     el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomIn"), title: t("mapZoomIn"), onClick: onZoomIn }, icon("plus", { size: 15 })),
     el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomOut"), title: t("mapZoomOut"), onClick: onZoomOut }, icon("minus", { size: 15 })),
-    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapResetNorth"), title: t("mapResetNorth"), onClick: onResetNorth }, icon("compass", { size: 15 })),
-    btn3d,
     el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapFitBounds"), title: t("mapFitBounds"), onClick: onFitBounds }, icon("fitBounds", { size: 15 }))
   );
 
@@ -95,12 +76,6 @@ export function createMapChrome({
       noticeChip.textContent = message;
       noticeChip.classList.remove("hidden");
     }
-  }
-
-  function set3dButtonState(active, disabled = false) {
-    btn3d.textContent = active ? "3D" : "2D";
-    btn3d.setAttribute("aria-pressed", active ? "true" : "false");
-    btn3d.disabled = disabled;
   }
 
   function renderLocatingFrame(frame, projectFn) {
@@ -203,7 +178,6 @@ export function createMapChrome({
     updateBounds,
     updateReadout,
     setNotice,
-    set3dButtonState,
     renderLocatingFrame,
     destroy,
   };

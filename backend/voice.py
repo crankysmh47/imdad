@@ -269,13 +269,17 @@ async def handle_voice(ws: WebSocket) -> None:
                 turn_end_ms = max(turn_start_ms, int(time.monotonic() * 1000) - call_start_ms)
                 if role == "caller":
                     receipt = control.get("receipt") is True
+                    recording_id = control.get("recording_id")
+                    if not isinstance(recording_id, str) or len(recording_id) > 64:
+                        recording_id = None
                     if receipt:
                         await ws.send_json({"type": "turn_received"})
                     with db_conn() as conn:
                         saved = receipt and conn.execute(
                             """SELECT 1 FROM events WHERE case_id = ? AND type = 'final_turn'
-                            AND json_extract(detail_json, '$.recorded_note') = 1 LIMIT 1""",
-                            (case_id,),
+                            AND json_extract(detail_json, '$.recorded_note') = 1
+                            AND json_extract(detail_json, '$.recording_id') IS ? LIMIT 1""",
+                            (case_id, recording_id),
                         ).fetchone()
                         prior_count = int(
                             conn.execute(
@@ -283,9 +287,17 @@ async def handle_voice(ws: WebSocket) -> None:
                                 (case_id,),
                             ).fetchone()[0]
                         )
+                        stored_clips = conn.execute(
+                            "SELECT COUNT(*) FROM case_media WHERE case_id = ? AND kind = 'voice'",
+                            (case_id,),
+                        ).fetchone()[0] if receipt else 0
                     if saved:
                         pcm_buffer.clear()
                         await ws.send_json({"type": "turn_saved"})
+                        continue
+                    if stored_clips >= 8:
+                        pcm_buffer.clear()
+                        await ws.send_json({"type": "error", "detail": "The case already has eight recordings. Send a written update."})
                         continue
                     try:
                         transcript = await asyncio.to_thread(
@@ -299,18 +311,14 @@ async def handle_voice(ws: WebSocket) -> None:
                         })
                         continue
                     if transcript:
-                        with db_conn() as conn:
-                            turn = add_turn_tx(
-                                conn,
-                                case_id,
-                                "caller",
-                                "voice",
-                                transcript,
-                                start_ms=turn_start_ms,
-                                end_ms=turn_end_ms,
-                                assess_fn=assess_turns,
-                                recorded_note=receipt,
-                            )
+                        def persist():
+                            with db_conn() as conn:
+                                return add_turn_tx(conn, case_id, "caller", "voice", transcript,
+                                    start_ms=turn_start_ms, end_ms=turn_end_ms, assess_fn=assess_turns,
+                                    recorded_note=receipt, recording_id=recording_id,
+                                    audio=_pcm16_to_wav_bytes(bytes(pcm_buffer)) if receipt else None)
+                        turn = await asyncio.to_thread(persist)
+                        peer = PEERS.get((case_id, other))
                         if receipt:
                             await ws.send_json({"type": "turn_saved"})
                         if not last_partial_text and peer is not None:

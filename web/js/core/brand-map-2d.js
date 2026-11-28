@@ -89,6 +89,7 @@ export function initBrandLeafletMap(
     interactive = true,
     maxBounds = null,
     localAtlas = false,
+    useVector = true,
   } = {}
 ) {
   const L = window.L;
@@ -164,7 +165,7 @@ export function initBrandLeafletMap(
     baseLayer = raster.addTo(map);
   };
 
-  if (canUseWebGL()) {
+  if (useVector && canUseWebGL()) {
     Promise.all([
       ensureLeafletMapLibrePlugin(),
       getBrand2dStyle(),

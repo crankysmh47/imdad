@@ -28,17 +28,16 @@ export function mountLegalView(container, route) {
     if (route === "credits") {
       panel.append(
         el("p", {}, "Nida-Grid is a training prototype for Rawalpindi and Islamabad dispatch desks. All third-party libraries and fonts are vendored locally under web/vendor/."),
-        el("h2", {}, "Mapping and terrain"),
+        el("h2", {}, "Mapping"),
         el(
           "ul",
           { style: "margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:6px;" },
-          el("li", {}, el("strong", {}, "MapLibre GL JS 4.7.1"), " (BSD-3-Clause): 3D city map on the dispatcher view and vector rendering."),
+          el("li", {}, el("strong", {}, "MapLibre GL JS 4.7.1"), " (BSD-3-Clause): 2D vector rendering."),
           el("li", {}, el("strong", {}, "Leaflet 1.9.4"), " (BSD-2-Clause): 2D map engine across Landing, Civilian, Crew, and Dispatcher fallback views."),
           el("li", {}, el("strong", {}, "@maplibre/maplibre-gl-leaflet 0.0.22"), " (ISC): renders the muted brand OpenFreeMap vector style inside Leaflet."),
           el("li", {}, el("strong", {}, "OpenFreeMap and OpenMapTiles"), ": keyless vector tiles and map fonts."),
           el("li", {}, el("strong", {}, "OpenStreetMap contributors"), " (ODbL): road network, parks, waterways, and landmarks."),
           el("li", {}, el("strong", {}, "CARTO Basemaps"), ": muted raster fallback tiles when WebGL is disabled."),
-          el("li", {}, el("strong", {}, "AWS Open Data / Mapzen Terrain Tiles"), ": Terrarium elevation DEM tiles for Margalla Hills relief.")
         ),
         el("h2", {}, "Typography (SIL OFL 1.1)"),
         el(

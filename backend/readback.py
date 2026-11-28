@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import re
 import threading
 import wave
 from functools import lru_cache
@@ -73,16 +74,17 @@ def apply_readbacks(assessment, records):
     return result
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def _voice(model_path):
     from piper import PiperVoice
     return PiperVoice.load(model_path)
 
 
 def synthesize(script):
-    path = os.getenv("NIDA_URDU_VOICE")
+    english = bool(re.search(r"[A-Za-z]", script)) and not re.search(r"[\u0600-\u06ff]", script)
+    path = os.getenv("NIDA_ENGLISH_VOICE" if english else "NIDA_URDU_VOICE")
     if not path:
-        raise HTTPException(503, "Urdu audio is unavailable. Read the displayed script over push-to-talk.")
+        raise HTTPException(503, "Readback audio is unavailable. Read the displayed script over push-to-talk.")
     try:
         with _tts_lock:
             output = io.BytesIO()
@@ -90,4 +92,4 @@ def synthesize(script):
                 _voice(path).synthesize_wav(script, wav)
         return {"audio": base64.b64encode(output.getvalue()).decode("ascii")}
     except (ImportError, OSError, RuntimeError, ValueError) as error:
-        raise HTTPException(503, "Urdu audio is unavailable. Read the displayed script over push-to-talk.") from error
+        raise HTTPException(503, "Readback audio is unavailable. Read the displayed script over push-to-talk.") from error

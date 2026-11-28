@@ -10,7 +10,6 @@ import { setLang } from "./i18n.js";
 const STORAGE_KEYS = {
   lang: "ng_lang",
   reducedMotion: "ng_reduced_motion",
-  mapMode3d: "ng_map_3d",
   dispatcherSession: "ng_session_dispatcher",
   crewSession: "ng_session_crew",
   callerSession: "ng_session_caller",
@@ -47,7 +46,6 @@ const state = {
   health: { mode: "fixture", ready: false, checked: false, latencyMs: null, online: true },
   lang: safeStorageGet(STORAGE_KEYS.lang, "en") === "ur" ? "ur" : "en",
   reducedMotion: readInitialReducedMotion(),
-  mapMode3d: safeStorageGet(STORAGE_KEYS.mapMode3d, "true") !== "false",
   sessions: {
     dispatcher: restoreSession("dispatcher", "ng.staff"),
     crew: restoreSession("crew", "ng.staff"),
@@ -136,11 +134,6 @@ export function toggleReducedMotion(force) {
   emit("prefs");
 }
 
-export function setMapMode3d(enabled) {
-  state.mapMode3d = Boolean(enabled);
-  safeStorageSet(STORAGE_KEYS.mapMode3d, state.mapMode3d ? "true" : "false");
-  emit("prefs");
-}
 
 export function setHealth(patch) {
   state.health = { ...state.health, ...patch };

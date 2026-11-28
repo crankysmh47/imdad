@@ -7,11 +7,13 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from backend.readback import apply_readbacks, make_readback, synthesize
-from backend.voice import TALKING_DISPATCHERS
+from backend.media import MAX_PHOTOS, encode_media, scene_photo
+from backend.voice import TALKING_DISPATCHERS, _pcm16_to_wav_bytes
 from location_support import LivePositions, spoken_location
 
 router = APIRouter(prefix="/api/v1")
 positions = LivePositions()
+media = {}
 cases, tokens, assignments, actions, peers = {}, {}, {}, {}, {}
 desks = {"rawalpindi": ("RWP", 73.0670, 33.6247), "islamabad": ("ISB", 73.0695, 33.6991)}
 units = {}
@@ -180,6 +182,8 @@ def view(case, actor):
         result["assessment"] = apply_readbacks(case.get("assessment"), records)
     if role == "caller" and records:
         result["readback"] = {k: records[-1][k] for k in ("id", "script", "state")}
+    if role != "tracking":
+        result["media"] = [{"kind": k, "id": i} for k, i in media.get(case["case_id"], {})]
     if role != "tracking" and case["status"] not in {"closed", "referred"}:
         result["dispatcher_joined"] = case["case_id"] in TALKING_DISPATCHERS
         result["caller_gps"] = positions.read(("caller", case["case_id"]))
@@ -321,7 +325,7 @@ def case_action(case_id: str, data: dict, request: Request):
     actor = actor_for(request, "dispatcher", "caller")
     case = pick_case(case_id, actor)
     action = require_text(data.get("action"))
-    if (action in ("set_pin", "readback_reply", "readback_played")) != (actor["role"] == "caller"):
+    if (action in ("set_pin", "readback_reply", "readback_played", "caller_followup")) != (actor["role"] == "caller"):
         raise HTTPException(403, "This action belongs to the other role.")
     key = log_key(request, case_id, data)
     if key in actions:
@@ -329,7 +333,13 @@ def case_action(case_id: str, data: dict, request: Request):
     status = case["status"]
     if status in {"closed", "referred"} and action != "reopen":
         raise HTTPException(409, "Reopen the case first.")
-    if action == "correct_readback":
+    if action == "caller_followup":
+        text = require_text(data.get("text"))
+        if len(text) > 1500:
+            raise HTTPException(422, "Keep the update to 1500 characters.")
+        add_turn(case, text, "text")
+        case["reconnect_requested"] = False
+    elif action == "correct_readback":
         records = case.setdefault("readbacks", [])
         revision = (case.get("assessment") or {}).get("revision")
         if data.get("revision") != revision or data.get("previous") != (records[-1]["id"] if records else None):
@@ -390,6 +400,29 @@ def case_action(case_id: str, data: dict, request: Request):
         event(case, action, actor["role"], reason=data.get("reason"))
     actions[key] = data
     return view(case, actor)
+
+
+@router.post("/cases/{case_id}/photos")
+def add_photo(case_id: str, data: dict, request: Request):
+    case = pick_case(case_id, actor_for(request, "caller"))
+    if case["status"] in ("closed", "referred"):
+        raise HTTPException(409, "This report is closed.")
+    key, content = scene_photo(data)
+    attachments = media.setdefault(case_id, {})
+    if ("photo", key) not in attachments and sum(k == "photo" for k, _ in attachments) >= MAX_PHOTOS:
+        raise HTTPException(409, "This report already has four photos.")
+    attachments["photo", key] = content
+    event(case, "scene_photo", "caller", photo=key)
+    return {"id": key}
+
+
+@router.get("/cases/{case_id}/media/{kind}/{media_id}")
+def case_attachment(case_id: str, kind: str, media_id: str, request: Request):
+    pick_case(case_id, actor_for(request, "caller", "dispatcher"))
+    content = media.get(case_id, {}).get((kind, media_id))
+    if content is None:
+        raise HTTPException(404, "Attachment unavailable.")
+    return encode_media(content, "audio/wav" if kind == "voice" else "image/jpeg")
 
 
 @router.post("/cases/{case_id}/transfer")
@@ -522,12 +555,15 @@ async def voice(ws: WebSocket):
         await ws.send_json({"type": "ready"})
         other = "dispatcher" if role == "caller" else "caller"
         active = False
+        recorded = bytearray()
         while True:
             message = await ws.receive()
             if message["type"] == "websocket.disconnect" or peers.get(connection) is not ws:
                 break
             peer = peers.get((case["case_id"], other))
             if message.get("bytes") is not None:
+                if active and len(message["bytes"]) % 2 == 0 and len(recorded) + len(message["bytes"]) <= 1_920_000:
+                    recorded.extend(message["bytes"])
                 if active and peer and len(message["bytes"]) % 2 == 0:
                     await peer.send_bytes(message["bytes"])
                 continue
@@ -544,6 +580,7 @@ async def voice(ws: WebSocket):
                     active = False
             elif command == "turn_start":
                 active = True
+                recorded.clear()
                 if role == "caller" and peer:
                     await peer.send_json({"type": "partial", "text": phrase[:24]})
             elif command == "turn_end" and active:
@@ -552,13 +589,17 @@ async def voice(ws: WebSocket):
                     receipt = control.get("receipt") is True
                     if receipt:
                         await ws.send_json({"type": "turn_received"})
-                    saved = case.get("recorded_note_seq") if receipt else None
+                    recording_id = control.get("recording_id")
+                    receipts = case.setdefault("recording_receipts", {})
+                    saved = receipts.get(recording_id) if receipt else None
                     if saved:
                         await ws.send_json({"type": "turn_saved"})
                         continue
                     turn = add_turn(case, phrase, "voice")
                     if receipt:
-                        case["recorded_note_seq"] = turn["seq"]
+                        receipts[recording_id] = turn["seq"]
+                        if recorded:
+                            media.setdefault(case["case_id"], {})["voice", str(turn["seq"])] = _pcm16_to_wav_bytes(recorded)
                         await ws.send_json({"type": "turn_saved"})
                     if peer:
                         await peer.send_json({"type": "final", "turn": turn})

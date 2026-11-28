@@ -22,7 +22,7 @@ export function waveFile(chunks) {
   return new Blob([header, ...chunks], { type: "audio/wav" });
 }
 
-export function sendVoiceNote(caseId, token, chunks, signal, onReceived) {
+export function sendVoiceNote(caseId, token, chunks, signal, onReceived, recordingId) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(buildVoiceWsUrl());
     let timer = setTimeout(
@@ -79,7 +79,7 @@ export function sendVoiceNote(caseId, token, chunks, signal, onReceived) {
       }
       for (let i = 0; i < samples.length; i += 16000)
         socket.send(samples.subarray(i, i + 16000));
-      socket.send(JSON.stringify({ type: "turn_end", receipt: true }));
+      socket.send(JSON.stringify({ type: "turn_end", receipt: true, recording_id: recordingId }));
     };
   });
 }
