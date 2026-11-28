@@ -61,6 +61,18 @@ export function clearNode(node) {
   }
 }
 
+export function appendNodes(parent, ...children) {
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    if (typeof child === "string" || typeof child === "number") {
+      parent.appendChild(document.createTextNode(String(child)));
+    } else {
+      parent.appendChild(child);
+    }
+  }
+  return parent;
+}
+
 /**
  * Isolate IDs, coordinates, timestamps, and numbers inside <bdi class="mono"> for RTL safety.
  */

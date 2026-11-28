@@ -307,7 +307,7 @@
 }
 
 .disp-pane-left {
-  width: var(--pane-left, 340px);
+  width: var(--pane-left, 412px);
   flex: 0 0 auto;
   border-inline-end: 1px solid var(--line);
 }
@@ -537,7 +537,7 @@
 
 .map-hud-bottom {
   position: absolute;
-  bottom: 24px;
+  bottom: 46px;
   left: 34px;
   z-index: var(--z-overlay);
   pointer-events: none;
@@ -722,8 +722,8 @@
   bottom: 40px;
   left: 50%;
   transform: translateX(-50%);
-  min-width: 184px;
-  max-width: 240px;
+  min-width: 214px;
+  max-width: 288px;
   padding: 8px 10px;
   background: var(--bg-field);
   border: 1px solid var(--green-bar);
@@ -759,6 +759,7 @@
   margin-top: 4px;
   font-size: 10px;
   color: var(--ink-2);
+  white-space: nowrap;
 }
 
 /* RIGHT ANALYSIS & DISPATCH PANE (thick top rule like Civilian form column) */

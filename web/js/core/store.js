@@ -14,7 +14,7 @@ const STORAGE_KEYS = {
   dispatcherSession: "ng_session_dispatcher",
   crewSession: "ng_session_crew",
   callerSession: "ng_session_caller",
-  paneWidths: "ng_dispatcher_panes",
+  paneWidths: "ng_dispatcher_panes_v2",
 };
 
 function readInitialReducedMotion() {
@@ -161,7 +161,7 @@ export function patchLocating(patch) {
 }
 
 export function getSavedPaneWidths() {
-  return safeJsonGet(STORAGE_KEYS.paneWidths, { left: 268, right: 372 });
+  return safeJsonGet(STORAGE_KEYS.paneWidths, { left: 412, right: 372 });
 }
 
 export function savePaneWidths(widths) {

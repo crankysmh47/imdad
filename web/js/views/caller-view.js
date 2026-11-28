@@ -12,6 +12,7 @@
 import {
   el,
   clearNode,
+  appendNodes,
   bdiMono,
   formatHumanCaseId,
   formatCoord,
@@ -273,7 +274,8 @@ export function mountCallerView(container, routeInfo = {}) {
     );
 
     const sess = getState().sessions.caller;
-    mountEl.append(
+    appendNodes(
+      mountEl,
       el(
         "div",
         { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;" },
@@ -816,7 +818,8 @@ export function mountCallerView(container, routeInfo = {}) {
     const humanId = formatHumanCaseId(cv.case_id, cv.desk);
     const stepIdx = TIMELINE_STEPS.indexOf(cv.status);
 
-    trackerMountEl.append(
+    appendNodes(
+      trackerMountEl,
       el(
         "div",
         { style: "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;" },
@@ -955,7 +958,8 @@ export function mountCallerView(container, routeInfo = {}) {
       );
     }
 
-    trackerMountEl.append(
+    appendNodes(
+      trackerMountEl,
       el(
         "div",
         { style: "display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--line-soft);" },

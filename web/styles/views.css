@@ -301,23 +301,25 @@ html[dir="rtl"] .landing-block-title {
 .reports-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
 .reports-table thead th {
   background: var(--bg-table-head);
   color: var(--ink-1);
   font-weight: 600;
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   text-align: start;
-  padding: 9px 10px;
+  padding: 8px 8px;
   border-bottom: 1px solid var(--line);
+  white-space: nowrap;
 }
 
 .reports-table tbody td {
-  padding: 10px 10px;
+  padding: 9px 8px;
   border-bottom: 1px solid var(--line-soft);
   vertical-align: middle;
+  white-space: nowrap;
 }
 
 .reports-table tbody tr {

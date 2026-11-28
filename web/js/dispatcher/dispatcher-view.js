@@ -920,7 +920,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     const savedWidths = getSavedPaneWidths();
     const workspace = el("div", { className: "disp-workspace", dataset: { mobileTab } });
-    workspace.style.setProperty("--pane-left", `${savedWidths.left || 340}px`);
+    workspace.style.setProperty("--pane-left", `${savedWidths.left || 412}px`);
     workspace.style.setProperty("--pane-right", `${savedWidths.right || 372}px`);
 
     const makeDivider = (side) => {
