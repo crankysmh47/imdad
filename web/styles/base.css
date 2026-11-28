@@ -181,6 +181,12 @@ html[dir="rtl"] .display-title {
   color: var(--safe-ink);
 }
 
+.btn-safe:hover:not(:disabled) {
+  background: #15563B;
+  border-color: #15563B;
+  color: #F4F1E8;
+}
+
 .btn-ghost {
   background: transparent;
   border-color: var(--line-subtle);
@@ -256,6 +262,11 @@ html[dir="rtl"] .display-title {
   background: var(--neutral-tint);
   color: var(--ink-0);
   white-space: nowrap;
+}
+
+html[dir="rtl"] .chip {
+  line-height: 2.05;
+  padding: 1px 10px;
 }
 
 .chip-amber {
@@ -350,9 +361,9 @@ html[dir="rtl"] .display-title {
   justify-content: space-between;
   gap: var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
-  background: var(--forest-1);
-  color: var(--ink-inverse);
-  border: 1px solid var(--line-strong);
+  background: #0F231B;
+  color: #ECE8DD;
+  border: 1px solid rgba(236, 232, 221, 0.32);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }

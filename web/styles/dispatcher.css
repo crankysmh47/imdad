@@ -229,6 +229,7 @@
   gap: var(--sp-2);
   font-size: var(--text-xs);
   color: var(--ink-2);
+  white-space: nowrap;
 }
 
 .voice-wave-box {
@@ -665,7 +666,7 @@
 
 .map-hud-bottom {
   position: absolute;
-  bottom: 28px;
+  bottom: 46px;
   left: 34px;
   right: 34px;
   z-index: var(--z-overlay);
@@ -717,12 +718,14 @@
   border: 1px solid var(--line-subtle);
   font-size: 11px;
   color: var(--ink-1);
+  white-space: nowrap;
 }
 
 .map-scale-bar {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .map-scale-line {
@@ -871,6 +874,15 @@
   font-family: var(--font-mono);
   font-size: 10px;
   white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+
+.ng-marker-btn:hover .ng-unit-eta-tag,
+.ng-marker-btn:focus-visible .ng-unit-eta-tag,
+.ng-marker-btn.is-active-unit .ng-unit-eta-tag {
+  opacity: 1;
 }
 
 /* Compact hairline incident callout (solid dark ops surface, readable over 3D buildings) */
@@ -1107,7 +1119,7 @@
   }
 }
 
-/* Phone: 360px to 767px (single-row collapsed voice strip + Queue/Map/Case tabs) */
+/* Phone: 360px to 767px (single-row collapsed voice strip + Queue/Map/Case tabs, zero horizontal overflow) */
 @media (max-width: 767px) {
   .ops-topbar {
     flex-wrap: wrap;
@@ -1115,13 +1127,31 @@
     gap: var(--sp-1);
   }
 
-  .ops-clock {
+  .ops-topbar-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: 4px;
+  }
+
+  .ops-topbar .btn-compact {
+    min-height: 36px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .ops-brand {
+    font-size: 0.95rem;
+    padding-inline-end: 6px;
+  }
+
+  .ops-clock,
+  .ops-conn-pill {
     display: none;
   }
 
   .voice-strip {
-    grid-template-columns: auto 1fr auto;
-    min-height: 60px;
+    grid-template-columns: auto 1fr;
+    min-height: 58px;
     max-height: none;
     padding: var(--sp-2);
     gap: var(--sp-2);
@@ -1132,9 +1162,31 @@
     display: none;
   }
 
+  .voice-controls {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
   .voice-transcript-box {
     min-height: 44px;
-    max-height: 54px;
+    max-height: 62px;
+  }
+
+  .map-legend {
+    display: none;
+  }
+
+  .map-hud-bottom {
+    bottom: 48px;
+    left: 28px;
+    right: 28px;
+    justify-content: flex-start;
+  }
+
+  .ng-callout {
+    min-width: 156px;
+    max-width: 190px;
   }
 
   .ops-mobile-tabs {

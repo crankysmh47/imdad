@@ -88,13 +88,13 @@
   --focus-ring: 2px solid var(--amber);
   --focus-offset: 2px;
 
-  /* Z-index layers */
+  /* Z-index layers (above Leaflet panes/controls 400-800) */
   --z-base: 1;
-  --z-controls: 20;
-  --z-overlay: 40;
-  --z-header: 60;
-  --z-modal: 100;
-  --z-toast: 120;
+  --z-controls: 420;
+  --z-overlay: 450;
+  --z-header: 500;
+  --z-modal: 1100;
+  --z-toast: 1200;
 }
 
 /* Dispatcher Dark Ops Theme (5+ flat tonal surface steps derived from deep green) */

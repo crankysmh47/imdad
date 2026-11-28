@@ -11,7 +11,7 @@
 
 import { el, clearNode, formatClockUtcOrLocal, buildSimulatedRoute, uuid } from "../core/utils.js";
 import { icon } from "../core/icons.js";
-import { t } from "../core/i18n.js";
+import { t, tStatus } from "../core/i18n.js";
 import { api } from "../core/api.js";
 import {
   getState,
@@ -1003,6 +1003,10 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     await initMapEngine(mapCanvasEl, mapStageEl);
     renderQueue();
     renderAnalysis();
+    if (getSelectedCase()) {
+      renderSelectedCaseOnMap();
+      setTimeout(() => mapEngine && mapEngine.fitIncidentAndUnit(), 250);
+    }
     pollOnce();
 
     pollTimer = setInterval(pollOnce, 1500);

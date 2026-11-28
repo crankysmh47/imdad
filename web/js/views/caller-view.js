@@ -698,6 +698,13 @@ export function mountCallerView(container, routeInfo = {}) {
             onClick: () => {
               setSession("caller", null);
               activeCaseView = null;
+              incidentType = "crash";
+              desk = "rawalpindi";
+              manualDeskOverride = false;
+              detailsText = "";
+              scenePin = null;
+              witnessPin = null;
+              formError = "";
               if (window.location.search) {
                 window.history.replaceState(null, "", `${window.location.pathname}#caller`);
               }

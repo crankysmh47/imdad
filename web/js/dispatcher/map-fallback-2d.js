@@ -22,7 +22,7 @@ const TWIN_CITIES_BOUNDS = [
 export function createMarkerNode({ kind, unitId = "", capability = "ambulance", eta = null, status = "available", selected = false, recommended = false, callout = null, onClick = null, ripple = false }) {
   const wrap = el("button", {
     type: "button",
-    className: "ng-marker-btn",
+    className: `ng-marker-btn ${selected || recommended ? "is-active-unit" : ""}`.trim(),
     "aria-label": kind === "incident" ? `Incident ${callout?.place || ""}` : kind === "witness" ? "Witness location" : `Unit ${unitId}`,
     onClick: (evt) => {
       evt.stopPropagation();
