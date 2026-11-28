@@ -22,7 +22,13 @@ import {
   shiftSummary,
 } from "./work-queue.js";
 import { mountResizers } from "./work-resize.js";
-import { findLandmarks, voiceMeter } from "./dispatch-display.js";
+import { findLandmarks } from "./dispatch-display.js";
+let dispatcherMapModule;
+const loadDispatcherMap = () =>
+  (dispatcherMapModule ||= import("./dispatcher-map.js"));
+import { mountDispatcherVoice } from "./dispatcher-voice.js";
+import { mountLocating } from "./locating.js";
+import { routeDistance } from "./ui.js";
 
 export function queue({
   staff,
@@ -56,6 +62,9 @@ export function queue({
     ) +
     '<details><summary>Shift summary</summary><div id="shift-summary"></div><div id="handover"></div></details></div></div>';
   cleanup.push(mountResizers($(".workstation")));
+  const controller = dispatcherChrome(cleanup);
+  initMap = controller.initMap;
+  setMap = controller.setMap;
   initMap({ desk: staff.desk, editable: false });
   $("#mapdesk").textContent = label(staff.desk);
   $("#map-foot").textContent = "Select a report";
@@ -103,13 +112,6 @@ const explanations = {
   explicit_non_emergency: "The report is marked for non-emergency review.",
   insufficient_detail: "The report needs more detail before review.",
 };
-const fixtureTranslation = new Map([
-  [
-    "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔",
-    "A car and a motorcycle collided near Faizabad Bridge. One person is injured.",
-  ],
-  ["اب گاڑی میں آگ لگ گئی ہے۔", "The vehicle is now on fire."],
-]);
 function evidenceQuotes(evidence) {
   if (!evidence.length) return "";
   const preferred =
@@ -141,6 +143,7 @@ export function desk(
     staff,
     title,
     logout,
+    mode,
     initMap,
     setMap,
     watch,
@@ -161,9 +164,7 @@ export function desk(
     logout(),
   );
   $("#body").innerHTML =
-    '<section class="dispatch-voice" aria-label="Incident voice channel"><div class="dispatch-voice-heading"><h2>Voice channel</h2><span data-voice-activity></span></div>' +
-    '<div class="waveform" id="waveform" aria-hidden="true"></div><div class="voice-zone" id="voice"></div>' +
-    '<p id="partial" lang="ur" dir="auto" aria-live="polite"></p><p id="voice-last" dir="auto"></p></section>' +
+    '<section id="dispatcher-voice-host"></section>' +
     '<div class="workstation desk-layout">' +
     queuePanel() +
     '<div class="work-resizer" data-resize="queue" tabindex="0" role="separator" aria-label="Resize report queue" aria-orientation="vertical"></div><div class="work-map">' +
@@ -173,20 +174,33 @@ export function desk(
     '<details id="transcript-panel"><summary>Full transcript</summary><div id="turns"></div></details>' +
     '<details><summary>Decision history</summary><div id="events"></div></details>' +
     '</div><div class="work-resizer" data-resize="detail" tabindex="0" role="separator" aria-label="Resize case details" aria-orientation="vertical"></div><div class="work-detail">' +
+    '<div class="actions"><button type="button" data-act="replay-locating">Replay locating</button>'+(mode==="fixture"?button("Preview training movement","demo-movement"):"")+'</div>' +
     panel(
       "Incident brief",
       '<div id="assess" class="skeleton"></div><div id="review"></div>',
     ) +
     '<section class="panel assignment-panel"><div class="split"><h2>Assign a unit</h2>' +
-    button("Approve dispatch", "approve", "gold") +
+    button("Dispatch rescue team", "approve", "gold") +
     '</div><div id="ranked-summary"></div><details id="candidate-options"><summary>Ranked units and manual selection</summary><div id="units"></div><label class="field"><span>Decision reason</span><input id="reason" placeholder="Required for a manual decision or override"></label><label class="checkline"><input type="checkbox" id="manual"> Manual decision</label></details></section>' +
     panel("Assigned units", '<div id="assigned"></div>') +
     '<details><summary>Case actions</summary><div id="linked"></div><label class="field"><span>Disposition reason</span><input id="disposition"></label><div id="case-actions" class="actions"></div></details>' +
     "</div></div>";
   cleanup.push(mountResizers($(".workstation")));
+  const controller = dispatcherChrome(cleanup);
+  initMap = controller.initMap;
+  setMap = controller.setMap;
   initMap({ desk: staff.desk, editable: false });
+  const assignmentPanel = $(".assignment-panel");
+  $(".work-detail").prepend(assignmentPanel);
   $('[data-act="approve"]').disabled = true;
-  const meter = voiceMeter($("#waveform"));
+  let voiceStrip;
+  const locating = mountLocating(
+    controller.overlay,
+    controller,
+    controller.reduced,
+  );
+  cleanup.push(() => locating.destroy());
+  let lastLocated = "";
   let provisional = "",
     knownLandmarks = [],
     selectedLandmark = null;
@@ -194,14 +208,17 @@ export function desk(
     const heard = findLandmarks(provisional);
     const options = heard.length ? heard : knownLandmarks;
     const selected =
-      options.find((x) => x.name === selectedLandmark) || options[0];
+      options.find((x) => x.name === selectedLandmark) ||
+      (options.length === 1 ? options[0] : null);
     setMap({ suggested: selected || null });
+    if (selected && provisional)
+      locating.run({ ...selected, source: "Training gazetteer" });
     const place = $("#spoken-place");
-    place.hidden = !selected;
-    if (!selected) return;
+    place.hidden = !options.length;
+    if (!options.length) return;
     place.innerHTML =
       "<strong>Suggested scene</strong><span>" +
-      esc(selected.name) +
+      esc(selected?.name || "Several landmarks heard") +
       "</span>" +
       (options.length > 1
         ? '<div class="actions">' +
@@ -212,15 +229,20 @@ export function desk(
         ? ""
         : "<small>Check the landmark with the caller before confirming the incident pin.</small>");
   }
-  voice(id, staff.token, {
-    onSignal: meter.draw,
-    onDisconnect: meter.reset,
+  voiceStrip = mountDispatcherVoice($("#dispatcher-voice-host"), {
+    caseId: id,
+    token: staff.token,
+    onRefresh: () => {},
+    onLocation: (location) => {
+      locating.run({ ...location, source: "Training gazetteer" });
+    },
     onTranscript: (t) => {
       provisional = t;
       renderSpokenPlace();
     },
   });
-  cleanup.push(meter.reset);
+  cleanup.push(() => voiceStrip.destroy());
+
   let opened = false,
     chosenUnit = null;
   watch(
@@ -241,8 +263,11 @@ export function desk(
       const done = ["closed", "referred"].includes(c.status),
         a = c.assessment;
       setMap({
-        pin: c.pin,
-        witness: c.witness_pin,
+        incidentType: a?.tags[0],
+        place: a?.place_text,
+        pin: c.spoken_scene && !c.pin_confirmed ? null : c.pin,
+        witness: c.caller_gps?.point || c.witness_pin,
+        callerLive: Boolean(c.caller_gps),
         assignments: c.assignments,
         candidates: c.candidates,
         ...(arrival
@@ -259,13 +284,28 @@ export function desk(
         .find(
           (turn) => turn.role === "caller" && findLandmarks(turn.text).length,
         );
-      knownLandmarks = findLandmarks(recent?.text || a?.place_text || "");
-      $("#voice-last").textContent = lastCaller
-        ? lastCaller.text
-        : "Awaiting caller audio or report.";
-      $("#voice-last").lang =
-        lastCaller && /[\u0600-\u06ff]/u.test(lastCaller.text) ? "ur" : "en";
+      knownLandmarks = c.spoken_scene && c.pin
+        ? [{ name: c.spoken_scene, point: c.pin }]
+        : findLandmarks(recent?.text || a?.place_text || "");
+      voiceStrip.update(c.turns);
       renderSpokenPlace();
+      const resolved = c.pin
+        ? {
+            name:
+              a?.place_text || knownLandmarks[0]?.name || "Incident location",
+            point: c.pin,
+            source: c.spoken_scene ? "Training gazetteer" : "API scene pin",
+          }
+        : knownLandmarks.length === 1
+          ? { ...knownLandmarks[0], source: "Training gazetteer" }
+          : { name: a?.place_text || "", source: "Caller text" };
+      const key = JSON.stringify([c.case_id, resolved.point, resolved.name]);
+      controller.target = resolved;
+      if (key !== lastLocated) {
+        lastLocated = key;
+        locating.run(resolved);
+      }
+      controller.replay = () => locating.run(resolved);
       $("#pin-actions").innerHTML =
         badge(c.status) +
         (c.pin_confirmed
@@ -293,11 +333,6 @@ export function desk(
               '</small><p dir="auto" lang="ur">' +
               esc(t.text) +
               "</p>" +
-              (fixtureTranslation.has(t.text)
-                ? '<small lang="en" data-raw>Training translation · ' +
-                  esc(fixtureTranslation.get(t.text)) +
-                  "</small>"
-                : "") +
               "</article>",
           )
           .join("") || "Awaiting a final caller report.";
@@ -310,8 +345,10 @@ export function desk(
           "</span></div>" +
           facts({
             incident: a.tags.map(label).join(", ") || "Unknown",
-            location: a.place_text || knownLandmarks[0]?.name,
-            people_affected: a.affected,
+            ...(a.place_text || knownLandmarks[0]?.name
+              ? { location: a.place_text || knownLandmarks[0]?.name }
+              : {}),
+            ...(a.affected != null ? { people_affected: a.affected } : {}),
             priority:
               a.urgency === "prompt_review"
                 ? "Needs prompt review"
@@ -385,11 +422,37 @@ export function desk(
             "</p>";
       };
       showPreferred(preferred);
+      setMap({
+        selectedUnit: preferred,
+        onSelectUnit: (unitId) => {
+          chosenUnit = unitId;
+          const radio = [...document.querySelectorAll("input[name=unit]")].find(
+            (input) => input.value === unitId,
+          );
+          if (radio) {
+            radio.checked = true;
+            radio.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        },
+      });
       $("#units").onchange = (e) => {
         chosenUnit = e.target.value;
+        setMap({
+          selectedUnit: c.candidates.find((u) => u.unit_id === chosenUnit),
+        });
         showPreferred(c.candidates.find((u) => u.unit_id === chosenUnit));
       };
-      $("#assigned").innerHTML = assignments(c.assignments);
+      $("#assigned").innerHTML =
+        assignments(c.assignments) +
+        c.assignments
+          .filter((x) => x.source !== "fixture" && x.route)
+          .map(
+            (x) =>
+              '<p class="fine">Route distance · ' +
+              esc(routeDistance(x.route)) +
+              "</p>",
+          )
+          .join("");
       $("#events").innerHTML = [...c.events]
         .reverse()
         .map(
@@ -449,6 +512,11 @@ export function desk(
       return;
     }
     const act = e.target.closest("[data-act]")?.dataset.act;
+    if(act==="demo-movement"){setMap({demoMotion:true});return;}
+    if (act === "replay-locating") {
+      controller.replay?.();
+      return;
+    }
     if (!act || !active) return;
     if (act.startsWith("landmark/")) {
       selectedLandmark = act.slice(9);
@@ -492,4 +560,135 @@ export function desk(
       await writeCase(who, "link_case", { witness_case_id: act.slice(5) });
     else await writeCase(who, act, data);
   };
+}
+function dispatcherChrome(cleanup) {
+  for (const href of [
+    "/dispatcher.css",
+    "/dispatcher-voice.css",
+    "/dispatcher-map.css",
+  ]) {
+    if (!document.querySelector('link[href="' + href + '"]')) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      document.head.append(link);
+    }
+  }
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  let map = null,
+    state = {},
+    dead = false;
+  const reduced = () =>
+    matchMedia("(prefers-reduced-motion:reduce)").matches ||
+    document.body.classList.contains("dispatcher-reduced");
+  const preferences = {
+    get(key, fallback) {
+      try {
+        return localStorage.getItem(key) ?? fallback;
+      } catch {
+        return fallback;
+      }
+    },
+    set(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch {}
+    },
+  };
+  const grid = $(".workstation");
+  document.body.classList.add("dispatcher-3d");
+  if (preferences.get("nida.dispatch.reduced", "false") === "true")
+    document.body.classList.add("dispatcher-reduced");
+  const controls = document.createElement("div");
+  controls.className = "dispatcher-tools";
+  controls.innerHTML =
+    '<div class="desk-cities"><button type="button" data-city="rawalpindi">Rawalpindi</button><button type="button" data-city="islamabad">Islamabad</button></div>' +
+    '<button type="button" data-panel="queue">Queue</button><button type="button" data-panel="map">Map</button><button type="button" data-panel="case">Case</button>' +
+    '<button type="button" data-motion aria-pressed="' +
+    reduced() +
+    '">Reduce motion</button>';
+  $("#body").prepend(controls);
+  const overlay = document.createElement("div");
+  overlay.className = "locating-overlay";
+  $(".mapframe").append(overlay);
+  const api = {
+    overlay,
+    reduced,
+    target: null,
+    replay: null,
+    initMap(value) {
+      state = {
+        ...value,
+        locale: document.documentElement.lang,
+        reducedMotion: reduced(),
+      };
+      const element = $("#map");
+      loadDispatcherMap()
+        .then(({ mountDispatcherMap }) => {
+          if (!dead) {
+            map = mountDispatcherMap(element, state);
+          }
+        })
+        .catch(() => {
+          if (!dead) element.textContent = "Map unavailable. Retry this case.";
+        });
+    },
+    setMap(value) {
+      state = { ...state, ...value, reducedMotion: reduced() };
+      map?.update(state);
+    },
+    locate(target, phase) {
+      map?.locate(target, phase);
+    },
+  };
+  controls.onclick = (e) => {
+    const panel = e.target.closest("[data-panel]")?.dataset.panel;
+    if (panel) {
+      grid.dataset.tab = panel;
+      if (panel === "queue") grid.classList.toggle("queue-open");
+      requestAnimationFrame(() => map?.fit?.());
+    }
+    if (e.target.closest("[data-motion]")) {
+      document.body.classList.toggle("dispatcher-reduced");
+      preferences.set("nida.dispatch.reduced", String(reduced()));
+      e.target.setAttribute("aria-pressed", String(reduced()));
+      api.setMap({});
+    }
+    const city = e.target.closest("[data-city]")?.dataset.city;
+    if (city) {
+      if (state.desk !== city) {
+        map?.locate(
+          {
+            name: label(city),
+            point:
+              city === "rawalpindi" ? [73.067, 33.6247] : [73.0695, 33.6991],
+          },
+          { phase: "locked", reduced: reduced() },
+        );
+        // Camera preview cannot move a case to another jurisdiction.
+        $("#mapdesk").textContent = label(city) + " · Map preview";
+      }
+    }
+  };
+  const languageWatch = new MutationObserver(() =>
+    api.setMap({ locale: document.documentElement.lang }),
+  );
+  languageWatch.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["lang"],
+  });
+  grid.dataset.tab = location.hash.startsWith("#desk/") ? "case" : "map";
+  const replay = (e) => {
+    if (e.key === "dispatcher-replay") api.replay?.();
+  };
+  document.addEventListener("dispatcher-command", replay, options);
+  cleanup.push(() => {
+    dead = true;
+    events.abort();
+    languageWatch.disconnect();
+    map?.destroy();
+    document.body.classList.remove("dispatcher-3d", "dispatcher-reduced");
+  });
+  return api;
 }

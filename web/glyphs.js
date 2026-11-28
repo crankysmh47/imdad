@@ -1,4 +1,8 @@
 const paths = {
+  Microphone: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11v1a6 6 0 0 0 12 0v-1m-6 7v3m-3 0h6"/>',
+  Phone: '<path d="M8 3H4c-1 0-1 2-1 3 0 8 7 15 15 15 1 0 3 0 3-1v-4l-5-2-2 2a13 13 0 0 1-6-6l2-2z"/>',
+  Location: '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>',
+  Receipt: '<path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8m-8 4h8m-8 4h4"/>',
   Crash:
     '<path d="M3 15h8v4H3zM13 15h8v4h-8zM4 15l2-6h3l2 6m3 0 2-6h3l2 6M12 3v6m-4-4 2 3m6-3-2 3"/>',
   Medical: '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',

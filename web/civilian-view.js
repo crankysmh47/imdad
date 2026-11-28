@@ -1,8 +1,9 @@
 import { api } from "./api.js";
-import { applyLocale, locale, translate } from "./language.js";
+import { translate } from "./language.js";
 import { $, label, button, choices, mapBox, coord } from "./ui.js";
 import { incidentGlyph } from "./glyphs.js";
 import { voiceNote, sendVoiceNote } from "./voice-note.js";
+import { liveLocation } from "./live-location.js";
 
 const phrase =
   "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔";
@@ -35,60 +36,86 @@ export function report({
   setMap,
   cleanup,
   error,
-  isCurrent,
   save,
   nav,
 }) {
   title(
     "Civilian / Intake",
     "Report an incident",
-    "Choose how to contact the rescue desk.",
-    '<div class="actions"><a class="button gold demo-cta fixture-only" href="#demo">Run the 60-second demo</a>' +
-      (caller ? '<a class="button" href="#ticket">My current ticket</a>' : "") +
-      "</div>",
+    "Tell rescue what happened and where.",
+    caller ? '<a class="button" href="#ticket">My current ticket</a>' : "",
   );
   $("#body").innerHTML = `
     <div class="columns report-layout">
-      <div class="report-map">${mapBox()}<p class="mapnote">Tap the scene on the map. You can submit a report without a pin.</p></div>
       <form class="panel" id="intake">
-        <fieldset><legend>How would you like to report?</legend>
-          <div class="choices intake-modes">
-            <label><input type="radio" name="kind" value="manual" checked><span>Choose incident</span></label>
-            <label><input type="radio" name="kind" value="note"><span>Voice message</span></label>
-            <label><input type="radio" name="kind" value="call"><span>Talk to rescue</span></label>
-          </div>
-        </fieldset>
-        <fieldset id="manual-fields"><legend>What happened?</legend>
+        <div class="intake-contact">
+          <div id="note"></div>
+          <button type="button" id="intake-call" class="intake-call">${incidentGlyph("Phone")}<span>Call rescue in app</span></button>
+          <p class="fine muted" id="call-info">Talk to the training desk over the internet.</p>
+        </div>
+        <div class="sticky" id="note-send" hidden><button class="gold full" id="send-note" type="submit">Send voice message</button></div>
+        <div id="intake-transfer" class="intake-transfer" role="status" hidden></div>
+        <button type="button" data-act="gps" class="intake-gps" aria-pressed="false">${incidentGlyph("Location")}<span>Share live location</span></button>
+        <p id="wit" class="fine muted" role="status">Optional. Shares where you are with the desk.</p>
+        <details id="manual-intake">
+          <summary>Write a report instead</summary>
+          <fieldset id="manual-fields"><legend>What happened?</legend>
           <div class="incident-types">${intakeTypes.map(([name], i) => '<label class="incident-tile"><input type="radio" name="incident" value="' + i + '"><span>' + incidentGlyph(name) + "<b>" + name + "</b></span></label>").join("")}</div>
           <label class="field"><span>Details or nearby landmark</span><textarea maxlength="3800" name="text" dir="auto" aria-describedby="incident-prompt" placeholder="Describe what happened in Urdu or English"></textarea><small id="incident-prompt"></small></label>
-        </fieldset>
-        <div id="note" hidden></div>
-        <p id="call-info" class="fine muted" hidden>Open an in-app voice session and wait for a dispatcher.</p>
+          </fieldset>
+          <button type="submit" id="send-manual">Send report</button>
+        </details>
         <div id="suggested-desk" class="desk-suggestion" hidden></div>
-        <details id="desk-override" class="desk-override" open><summary>Change desk</summary>
+        <details id="desk-override" class="desk-override"><summary>Change desk</summary>
           <fieldset><legend>Dispatch desk</legend>${choices("desk", ["rawalpindi", "islamabad"], "rawalpindi")}</fieldset>
         </details>
-        <div class="formnote split"><span id="wit" class="fine">Witness location · Optional</span>${button("Share my location", "gps", "textbtn")}</div>
-        <div class="sticky"><button class="gold full" type="submit">Send report</button></div>
       </form>
+      <div class="report-map">${mapBox()}<p class="mapnote">Tap the scene on the map. You can submit a report without a pin.</p></div>
     </div>
-    <details class="demoform"><summary>Try the Faizabad training scenario</summary><p>Load a fictional collision at Faizabad Bridge into the report.</p>${button("Load sample report", "sample")}</details>`;
+    <details class="demoform"><summary>Try the Faizabad training scenario</summary>
+      <p>Load a fictional collision at Faizabad Bridge into the report.</p>
+      <div class="actions">${button("Load sample report", "sample")}<a class="button fixture-only" href="#demo">Run the 60-second demo</a></div>
+    </details>`;
   const form = $("#intake");
-  const send = form.querySelector('[type="submit"]');
+  const noteSend = $("#send-note");
+  const transferStatus = $("#intake-transfer");
+  const gpsButton = $("[data-act=gps]");
   const transfer = new AbortController();
   let desk = "rawalpindi",
     pin = null,
-    witness = null,
     pending = null,
     noteReady = false,
     deskOverride = false,
     sending = false;
   const recorder = voiceNote($("#note"), (ready) => {
     noteReady = ready;
-    syncMode();
+    $("#note-send").hidden = !ready;
   });
+  const gps = liveLocation({
+    onPoint: (witnessPoint) => {
+      setMap({ witness: witnessPoint, callerLive: Boolean(witnessPoint) });
+    },
+    onState: (state) => {
+      gpsButton.setAttribute("aria-pressed", String(state !== "off"));
+      gpsButton.querySelector("span").textContent =
+        state === "off" ? "Share live location" : "Stop sharing location";
+      $("#wit").textContent = {
+        off: "Optional. Shares where you are with the desk.",
+        waiting: "Finding your location…",
+        ready: "Live location will be shared when you send.",
+        paused: "Waiting for a GPS fix…",
+      }[state];
+    },
+    onError: error,
+  });
+  gpsButton.onclick = () => {
+    error("");
+    if (gps.enabled) gps.stop(false);
+    else gps.start();
+  };
   cleanup.push(() => {
     transfer.abort();
+    gps.stop(false);
     recorder.destroy();
   });
   function suggestDesk() {
@@ -102,7 +129,6 @@ export function report({
       pin[1] <= 33.77;
     if (!local) {
       suggestion.hidden = true;
-      $("#desk-override").open = true;
       return;
     }
     const edge = 33.673;
@@ -130,32 +156,16 @@ export function report({
   initMap({
     desk,
     pin,
-    witness,
+    witness: null,
     assignments: [],
     editable: true,
     onPick: setPin,
   });
   $("#mapdesk").textContent = label(desk);
   $("#map-foot").textContent = "Select a point on the map";
-  function syncMode() {
-    const kind = form.elements.kind.value;
-    $("#manual-fields").hidden = kind !== "manual";
-    $("#note").hidden = kind !== "note";
-    $("#call-info").hidden = kind !== "call";
-    send.textContent = {
-      manual: "Send report",
-      note: "Send voice message",
-      call: "Open in-app call",
-    }[kind];
-    send.disabled = sending || (kind === "note" && !noteReady);
-  }
   form.onchange = (e) => {
     if (e.target.name === "incident")
       $("#incident-prompt").textContent = intakeTypes[e.target.value][2];
-    if (e.target.name === "kind") {
-      if (form.elements.kind.value !== "note") recorder.discard();
-      syncMode();
-    }
     if (e.target.name !== "desk") return;
     deskOverride = true;
     desk = e.target.value;
@@ -167,42 +177,25 @@ export function report({
     desk = "rawalpindi";
     deskOverride = false;
     form.elements.desk.value = desk;
-    form.elements.kind.value = "manual";
+    $("#manual-intake").open = true;
     form.elements.incident.value = "0";
     $("#incident-prompt").textContent = intakeTypes[0][2];
     form.elements.text.value = phrase;
     setMap({ desk });
     setPin([73.08694, 33.66444]);
     $("#mapdesk").textContent = "Rawalpindi";
-    syncMode();
-  };
-  $("[data-act=gps]").onclick = () => {
-    if (!navigator.geolocation)
-      return error(
-        "Location is unavailable. You can mark the scene on the map.",
-      );
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (!isCurrent()) return;
-        witness = [pos.coords.longitude, pos.coords.latitude];
-        setMap({ witness });
-        $("#wit").textContent = "Witness location attached";
-      },
-      (failure) => {
-        if (isCurrent())
-          error(
-            failure.code === 3
-              ? "Location request timed out. Try again or use the map."
-              : "Location permission unavailable. You can still send a report.",
-          );
-      },
-      { timeout: 9000, maximumAge: 30000 },
-    );
   };
   form.onsubmit = (e) => {
     e.preventDefault();
+    submit(e.submitter === noteSend ? "note" : "manual");
+  };
+  $("#intake-call").onclick = () => submit("call");
+  function submitting(message) {
+    transferStatus.hidden = !message;
+    transferStatus.textContent = message || "";
+  }
+  function submit(kind) {
     if (sending) return;
-    const kind = form.elements.kind.value;
     const detail = form.elements.text.value.trim();
     const incident = intakeTypes[form.elements.incident.value]?.[1];
     if (kind === "manual" && !incident && !detail)
@@ -211,7 +204,7 @@ export function report({
     const request = {
       desk,
       pin,
-      witness_pin: witness,
+      witness_pin: null,
       text:
         kind === "manual"
           ? [incident, detail].filter(Boolean).join("۔ ")
@@ -225,17 +218,19 @@ export function report({
       return;
     }
     const signature = JSON.stringify({ kind, request });
-    const chunks = kind === "note" ? [...recorder.getAudio()] : [];
+    const recording = kind === "note" ? recorder.getAudio() : null;
     sending = true;
     error("");
-    syncMode();
-    form.inert = true;
+    const controls = [...form.querySelectorAll("button, input, textarea")].filter((el) => !el.disabled);
+    controls.forEach((el) => (el.disabled = true));
+    submitting(kind === "call" ? "Opening your call…" : "Sending your report…");
     (async () => {
       try {
-        if (pending?.signature !== signature) {
+        if (pending?.signature !== signature || pending.recording !== recording) {
           const res = await api("/cases", null, request);
           pending = {
             signature,
+            recording,
             case_id: res.case_id,
             token: res.caller_token,
           };
@@ -245,14 +240,17 @@ export function report({
           case_id: pending.case_id,
           token: pending.token,
           intake: kind === "note" ? null : kind,
+          shareLocation: gps.enabled,
+          connectCall: kind === "call",
         };
         setCaller(ticket);
         if (kind === "note") {
           await sendVoiceNote(
             ticket.case_id,
             ticket.token,
-            chunks,
+            recording,
             transfer.signal,
+            () => submitting("Voice received. Transcribing your message…"),
           );
           ticket.intake = "note";
           setCaller(ticket);
@@ -264,10 +262,12 @@ export function report({
       } catch (e) {
         if (!transfer.signal.aborted) error(e.message);
       } finally {
-        form.inert = false;
         sending = false;
-        if (!transfer.signal.aborted) syncMode();
+        if (!transfer.signal.aborted) {
+          controls.forEach((el) => (el.disabled = false));
+          submitting("");
+        }
       }
     })();
-  };
+  }
 }

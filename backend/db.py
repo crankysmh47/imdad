@@ -15,6 +15,7 @@ from uuid import uuid4
 from fastapi import HTTPException, Request
 
 from backend.config import load_env_once
+from location_support import spoken_location
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "nida_grid.sqlite3"
 DESKS = {"rawalpindi", "islamabad"}
@@ -367,6 +368,7 @@ def add_turn_tx(
     start_ms: int | None = None,
     end_ms: int | None = None,
     assess_fn=None,
+    recorded_note: bool = False,
 ) -> dict:
     """Append a final turn atomically and run one auto-assessment on the first final caller turn."""
     with immediate_tx(conn):
@@ -378,7 +380,23 @@ def add_turn_tx(
             (case_id, seq, role, source, text, start_ms, end_ms, now_ts),
         )
         turn = {"seq": seq, "role": role, "source": source, "text": text, "start_ms": start_ms, "end_ms": end_ms}
-        append_event(conn, case_id, "final_turn", role, {"seq": seq}, at=now_ts)
+        detail = {"seq": seq}
+        if recorded_note:
+            detail["recorded_note"] = True
+        append_event(conn, case_id, "final_turn", role, detail, at=now_ts)
+
+        if role == "caller" and source == "voice":
+            location = spoken_location(text)
+            if location:
+                name, point = location
+                changed = conn.execute(
+                    """UPDATE cases SET pin_lon = ?, pin_lat = ?
+                    WHERE case_id = ? AND pin_lon IS NULL AND linked_to IS NULL
+                    AND status IN ('received', 'under_review')""",
+                    (*point, case_id),
+                ).rowcount
+                if changed:
+                    append_event(conn, case_id, "scene_suggested", "system", {"name": name})
 
         if role == "caller" and assess_fn is not None:
             has_assessment = conn.execute("SELECT 1 FROM assessments WHERE case_id = ? LIMIT 1", (case_id,)).fetchone()

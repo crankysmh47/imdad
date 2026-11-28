@@ -1,0 +1,208 @@
+{
+  "version": 8,
+  "name": "Nida-Grid Twin Cities",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "openmaptiles": {
+      "type": "vector",
+      "url": "https://tiles.openfreemap.org/backup_planet",
+      "attribution": "<a href=\"https://openfreemap.org/\">OpenFreeMap</a> · <a href=\"https://openmaptiles.org/\">OpenMapTiles</a> · <a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap</a>"
+    }
+  },
+  "light": {
+    "anchor": "viewport",
+    "color": "#d9decc",
+    "intensity": 0.36,
+    "position": [1.2, 190, 45]
+  },
+  "layers": [
+    {
+      "id": "land",
+      "type": "background",
+      "paint": {
+        "background-color": "#b8bba3"
+      }
+    },
+    {
+      "id": "landcover",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "landcover",
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "class"],
+          ["wood", "forest"],
+          "#778f77",
+          ["grass", "scrub"],
+          "#9ca98b",
+          "#b5b99f"
+        ],
+        "fill-opacity": 0.7
+      }
+    },
+    {
+      "id": "landuse",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "landuse",
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "class"],
+          ["park", "cemetery"],
+          "#8b9e80",
+          "hospital",
+          "#b3b9a1",
+          "residential",
+          "#c4c5af",
+          "#adbaa1"
+        ],
+        "fill-opacity": 0.65
+      }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "water",
+      "paint": {
+        "fill-color": "#284b40"
+      }
+    },
+    {
+      "id": "waterway",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "waterway",
+      "paint": {
+        "line-color": "#365c4a",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 16, 3]
+      }
+    },
+    {
+      "id": "minor-road",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["!in", "class", "motorway", "trunk", "primary"],
+      "paint": {
+        "line-color": "#e4e0ca",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          10,
+          0.15,
+          14,
+          1.5,
+          18,
+          7
+        ]
+      }
+    },
+    {
+      "id": "main-road-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "motorway", "trunk", "primary"],
+      "paint": {
+        "line-color": "#8c886a",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          10,
+          1,
+          14,
+          4.5,
+          18,
+          18
+        ]
+      }
+    },
+    {
+      "id": "main-road",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "motorway", "trunk", "primary"],
+      "paint": {
+        "line-color": "#c4ad6a",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          10,
+          0.7,
+          14,
+          2.5,
+          18,
+          13
+        ]
+      }
+    },
+    {
+      "id": "buildings",
+      "type": "fill-extrusion",
+      "source": "openmaptiles",
+      "source-layer": "building",
+      "minzoom": 13,
+      "paint": {
+        "fill-extrusion-color": [
+          "step",
+          ["coalesce", ["get", "render_height"], 8],
+          "#bbc3ae",
+          15,
+          "#abb9a1",
+          40,
+          "#9cab91"
+        ],
+        "fill-extrusion-height": [
+          "coalesce",
+          ["get", "render_height"],
+          ["+", 8, ["%", ["to-number", ["id"], 0], 5]]
+        ],
+        "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+        "fill-extrusion-opacity": 0.9,
+        "fill-extrusion-vertical-gradient": false
+      }
+    },
+    {
+      "id": "place-label",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "place",
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 14, 15],
+        "text-max-width": 8
+      },
+      "paint": {
+        "text-color": "#30483a",
+        "text-halo-color": "#d8d9c1",
+        "text-halo-width": 1.2
+      }
+    },
+    {
+      "id": "road-label",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "transportation_name",
+      "minzoom": 13,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11
+      },
+      "paint": {
+        "text-color": "#555b46",
+        "text-halo-color": "#dedbc2",
+        "text-halo-width": 1
+      }
+    }
+  ]
+}

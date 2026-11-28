@@ -12,10 +12,14 @@ passcode=options.passcode
 
 
 with sync_playwright() as p:
-    chrome=p.chromium.launch(channel="chrome",args=["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"])
+    chrome=p.chromium.launch(channel="chrome",args=["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--enable-unsafe-swiftshader"])
     errors=[]
-    def tab(width=1440,height=1050):
-        page=chrome.new_context(viewport={"width":width,"height":height}, permissions=["microphone"]).new_page()
+    def tab(width=1440,height=1050,longitude=73.085):
+        page=chrome.new_context(
+            viewport={"width":width,"height":height},
+            permissions=["microphone","geolocation"],
+            geolocation={"longitude":longitude,"latitude":33.662,"accuracy":10},
+        ).new_page()
         page.on("pageerror",lambda e: errors.append(str(e)))
         return page
     def log_in(page,role,ident):
@@ -27,7 +31,7 @@ with sync_playwright() as p:
     def snap(page,name):
         page.evaluate("scrollTo(0,0)")
         page.evaluate("document.fonts.ready")
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),name
+        page.wait_for_function("document.documentElement.scrollWidth <= innerWidth", timeout=5000)
         if options.captures:
             options.captures.mkdir(parents=True,exist_ok=True)
             page.screenshot(path=str(options.captures / (name+".png")), full_page=True)
@@ -39,7 +43,7 @@ with sync_playwright() as p:
     snap(home,"home")
     c.goto(base)
     c.get_by_role("link",name="Civilian Report an incident",exact=False).click()
-    expect(c.get_by_role("button",name="Send report")).to_be_visible()
+    expect(c.get_by_role("button",name="Record message")).to_be_visible()
     snap(c,"civilian")
     c.get_by_text("Try the Faizabad training scenario").click()
     c.get_by_role("button",name="Load sample report").click()
@@ -53,9 +57,9 @@ with sync_playwright() as p:
     expect(desk.get_by_text("Suggested scene",exact=True)).to_be_visible()
     expect(desk.locator("#spoken-place")).to_contain_text("Faizabad Bridge")
     desk.get_by_role("button",name="Confirm incident pin").click()
-    expect(desk.get_by_role("button",name="Approve dispatch")).to_be_enabled()
+    expect(desk.get_by_role("button",name="Dispatch rescue team")).to_be_enabled()
     snap(desk,"rescue")
-    desk.get_by_role("button",name="Approve dispatch").click()
+    desk.get_by_role("button",name="Dispatch rescue team").click()
     expect(c.locator("#progress h3")).to_have_text("Assigned")
     unit=desk.locator("#assigned .detail strong").first.text_content().split(" · ")[0]
     crew=tab(390,844)
@@ -63,6 +67,24 @@ with sync_playwright() as p:
     crew.get_by_role("button",name="Acknowledge").click()
     crew.get_by_role("button",name="Depart").click()
     expect(c.locator("#progress h3")).to_have_text("En route")
+    crew.get_by_role("button",name="Share live location").click()
+    expect(crew.locator("#crew-gps [role=status]")).to_have_text("Sharing live location")
+    expect(c.locator("#crew-live")).to_contain_text(unit)
+    expect(c.locator(".ng-map-marker.unit")).to_have_attribute("title", unit + " · Live crew location")
+    shared=tab(390,844)
+    shared.goto(base + c.get_by_role("link",name="Open tracking link").get_attribute("href",timeout=10000))
+    expect(shared.locator("#progress h3")).to_have_text("En route")
+    expect(shared.locator("#crew-live")).to_be_empty()
+    crew.context.set_geolocation({"longitude":73.088,"latitude":33.663,"accuracy":10})
+    c.wait_for_function("""async () => {
+      const {case_id, token} = JSON.parse(sessionStorage.getItem("ng.caller"));
+      const view = await (await fetch("/api/v1/cases/" + case_id, {
+        headers: {Authorization: "Bearer " + token}
+      })).json();
+      return view.assignments[0].crew_gps?.point[0] === 73.088;
+    }""", polling=800, timeout=12000)
+    crew.get_by_role("button",name="Stop sharing location").click()
+    expect(c.locator("#crew-live")).to_be_empty()
     snap(desk,"rescue-assigned")
     snap(crew,"crew")
     c.get_by_role("button",name="Switch language").click()
@@ -81,32 +103,40 @@ with sync_playwright() as p:
         expect(desk.get_by_text("New information from caller")).to_be_visible()
         desk.get_by_role("button",name="Review new information").click()
         expect(desk.locator("#ranked-summary")).to_contain_text("RWP-F1")
-        desk.get_by_role("button",name="Approve dispatch").click()
+        desk.get_by_role("button",name="Dispatch rescue team").click()
         expect(c.locator("#assigned .detail")).to_have_count(2)
         expect(c.locator("#progress h3")).to_have_text("En route")
+        fire=tab(390,844)
+        log_in(fire,"Crew","RWP-F1")
+        for action in ("Acknowledge","Depart","Arrive","Clear"):
+            fire.get_by_role("button",name=action,exact=True).click()
     crew.get_by_role("button",name="Arrive").click()
     crew.get_by_role("button",name="Clear").click()
     note=tab(390,844)
     note.goto(base+"/#report")
-    note.get_by_text("Voice message",exact=True).click()
-    expect(note.get_by_role("button",name="Send voice message")).to_be_disabled()
+    note.get_by_role("button",name="Share live location").click()
+    expect(note.locator("#wit")).to_contain_text("when you send")
+    expect(note.get_by_role("button",name="Send voice message")).to_be_hidden()
     note.get_by_role("button",name="Record message").click()
     expect(note.get_by_role("button",name="Stop recording")).to_be_visible()
     note.wait_for_timeout(750)
     note.get_by_role("button",name="Stop recording").click()
     expect(note.locator("audio")).to_be_visible()
     note.get_by_role("button",name="Send voice message").click()
-    expect(note.get_by_text("Your voice message was sent for transcription.")).to_be_visible()
+    expect(note.get_by_text("Voice report received")).to_be_visible()
+    expect(note.get_by_text("Suggested from your voice report.", exact=False)).to_be_visible()
+    expect(note.locator("#ticket-gps [role=status]")).to_have_text("Sharing live location")
+    snap(note,"voice-receipt")
     desk.goto(base+"/#queue")
     note_id=note.evaluate("JSON.parse(sessionStorage.getItem('ng.caller')).case_id")
     desk.locator(f'[data-case="{note_id}"]').click()
-    expect(desk.locator("#voice-last")).to_contain_text("فیض آباد")
-    expect(desk.locator(".ng-map-marker.suggestion")).to_be_visible()
+    expect(desk.locator(".signal-transcript p")).to_contain_text("فیض آباد")
+    expect(desk.get_by_role("button", name="Confirm incident pin")).to_be_visible()
+    note.get_by_role("button",name="Stop sharing location").click()
+    expect(note.locator('.ng-map-marker[title="Live caller location"]')).to_have_count(0)
     call=tab(390,844)
     call.goto(base+"/#report")
-    call.get_by_text("Talk to rescue",exact=True).click()
-    call.get_by_role("button",name="Open in-app call").click()
-    call.get_by_role("button",name="Join voice call").click()
+    call.get_by_role("button",name="Call rescue in app").click()
     expect(call.locator("[data-talk]")).to_be_enabled()
     desk.goto(base+"/#queue")
     call_id=call.evaluate("JSON.parse(sessionStorage.getItem('ng.caller')).case_id")
@@ -117,13 +147,14 @@ with sync_playwright() as p:
     call.keyboard.down("Space")
     expect(call.locator("[data-talk]")).to_have_attribute("aria-pressed","true")
     call.wait_for_timeout(750)
-    expect(desk.locator("[data-voice-activity]")).to_contain_text("Caller speaking")
+    expect(desk.locator(".dispatch-signal")).to_have_attribute("data-voice-state", "listening")
     if passcode=="fixture":
-        expect(desk.locator("#partial")).to_contain_text("فیض آباد")
-        expect(desk.locator(".ng-map-marker.suggestion")).to_be_visible()
+        expect(desk.locator(".signal-transcript p")).to_contain_text("فیض آباد")
+        expect(desk.locator("#spoken-place")).to_contain_text("Faizabad Bridge")
     call.wait_for_timeout(650)
     call.keyboard.up("Space")
-    expect(desk.locator("#voice-last")).to_contain_text("فیض آباد")
+    expect(desk.locator(".signal-transcript p")).to_contain_text("فیض آباد")
+    expect(desk.get_by_role("button",name="Confirm incident pin")).to_be_visible()
     expect(desk.locator("#assess")).to_contain_text("Suggest dispatch")
     if passcode=="fixture":
         run=tab()

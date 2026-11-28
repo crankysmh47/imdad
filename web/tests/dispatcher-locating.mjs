@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import {locatingPhase} from "../locating.js";
+import {findLandmarks} from "../dispatch-display.js";
+assert.equal(locatingPhase(0),"interpreting");
+assert.equal(locatingPhase(350),"overview");
+assert.equal(locatingPhase(1400),"matching");
+assert.equal(locatingPhase(2500),"converging");
+assert.equal(locatingPhase(3600),"locked");
+assert.equal(findLandmarks("فیض آباد پل کے قریب حادثہ")[0].name,"Faizabad Bridge");
+assert.equal(findLandmarks("unknown location").length,0);
+assert.equal(findLandmarks("Blue Area Islamabad")[0].name,"Blue Area");
+console.log("Locating phases and Urdu/English gazetteer matching passed.");

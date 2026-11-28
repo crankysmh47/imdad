@@ -28,9 +28,7 @@ with sync_playwright() as playwright:
         server.on_message(client.send)
 
     caller.route_web_socket("**/api/v1/voice", connect)
-    caller.get_by_text("Talk to rescue", exact=True).click()
-    caller.get_by_role("button", name="Open in-app call").click()
-    caller.get_by_role("button", name="Join voice call").click()
+    caller.get_by_role("button", name="Call rescue in app").click()
     talk = caller.locator("[data-talk]")
     expect(talk).to_be_enabled()
     talk.focus()

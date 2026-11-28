@@ -45,16 +45,19 @@ export function mountVoice(
     onRefresh,
     onSignal,
     onDisconnect,
+    autoConnect = false,
     joinLabel = "Connect voice",
   },
 ) {
   el.innerHTML = `<div class="voice-panel">
     <p class="voice-state" role="status" aria-live="polite">Voice disconnected</p>
     <div class="voice-controls"><button type="button" data-join>Connect voice</button>
-    <button type="button" data-talk aria-pressed="false" disabled>Hold to talk</button></div>
+    <button type="button" data-talk aria-pressed="false" disabled>Hold to talk</button>
+    <button type="button" data-sound hidden>Enable call audio</button></div>
     </div>`;
   const join = el.querySelector("[data-join]");
   const talk = el.querySelector("[data-talk]");
+  const sound = el.querySelector("[data-sound]");
   const status = el.querySelector("[role=status]");
   join.textContent = joinLabel;
   talk.style.touchAction = "none";
@@ -128,6 +131,9 @@ export function mountVoice(
     held = true;
     const version = generation;
     try {
+      await audio.resume();
+      if (!live || !ready || version !== generation) return;
+      sound.hidden = true;
       if (!stream) {
         if (!navigator.mediaDevices?.getUserMedia)
           throw new Error(
@@ -168,7 +174,6 @@ export function mountVoice(
         }
         disconnectInput = disconnect;
       }
-      await audio.resume();
       if (!live || !ready || version !== generation) return;
       if (!held) {
         status.textContent = "Microphone ready · Hold to talk";
@@ -213,6 +218,7 @@ export function mountVoice(
     onTranscript?.("");
     onDisconnect?.();
     talk.disabled = true;
+    sound.hidden = true;
     join.disabled = false;
     join.textContent = joinLabel;
     status.textContent = message;
@@ -245,6 +251,7 @@ export function mountVoice(
           retries = 0;
           ready = true;
           talk.disabled = false;
+          sound.hidden = audio.state === "running";
           status.textContent = "Connected · Listening";
           break;
         case "partial":
@@ -287,6 +294,21 @@ export function mountVoice(
       disconnect("Audio could not start. Check browser audio permissions.");
     }
   });
+  listen(sound, "click", async () => {
+    try {
+      await audio.resume();
+      sound.hidden = true;
+    } catch {
+      status.textContent = "Audio could not start. Check browser audio permissions.";
+    }
+  });
+  if (autoConnect) {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (Context) {
+      audio = new Context();
+      openSocket();
+    }
+  }
   listen(talk, "pointerdown", (event) => {
     if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();

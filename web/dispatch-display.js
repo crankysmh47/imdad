@@ -1,21 +1,10 @@
-// Known Twin Cities landmarks. Coordinates are approximate scene suggestions.
-const aliases = [
-  [
-    "Faizabad Bridge",
-    [73.08694, 33.66444],
-    ["فیض آباد", "فیضاباد", "فیضاباد پل", "faizabad", "faiz abad"],
-  ],
-  ["Blue Area", [73.0783, 33.7107], ["بلیو ایریا", "بلو ایریا", "blue area"]],
-  ["Saddar", [73.05127, 33.59539], ["صدر", "saddar"]],
-  ["Shamsabad", [73.078, 33.649], ["شمس آباد", "شمساباد", "shamsabad"]],
-  [
-    "Chaklala Cantonment",
-    [73.09067, 33.60819],
-    ["چکلالہ", "چکلا لہ", "chaklala cantonment"],
-  ],
-  ["Bahria Town", [73.12397, 33.55019], ["بحریہ ٹاؤن", "bahria town"]],
-  ["Westridge", [73.02192, 33.61012], ["ویسٹریج", "ویسٹ رج", "westridge"]],
-];
+const landmarkFile = new URL("./maps/location-landmarks.json", import.meta.url);
+const aliases = typeof document === "undefined"
+  ? JSON.parse(await (await import("node:fs/promises")).readFile(landmarkFile, "utf8"))
+  : await fetch(landmarkFile, { signal: AbortSignal.timeout(2500) })
+      .then((response) => response.json())
+      .catch(() => []);
+
 const normalize = (value) =>
   " " +
   value
@@ -34,7 +23,7 @@ export function findLandmarks(text) {
     .filter(([, , names]) =>
       names.some((name) => heard.includes(normalize(name))),
     )
-    .map(([name, point]) => ({ name, point }));
+    .map(([name, point, terms]) => ({ name, point, terms }));
 }
 
 export function voiceMeter(el) {

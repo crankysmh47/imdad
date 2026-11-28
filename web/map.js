@@ -23,6 +23,8 @@ const gloss = {
     coverage: "Street detail covers the Twin Cities demo area.",
     scene: "Incident location",
     witness: "Witness location",
+    liveCaller: "Live caller location",
+    liveCrew: "Live crew location",
     suggestion: "Suggested scene",
     start: "Illustrative start",
     destination: "Arrival reported",
@@ -42,6 +44,8 @@ const gloss = {
       "نقشے کی تفصیل راولپنڈی اور اسلام آباد کے تربیتی علاقے تک محدود ہے۔",
     scene: "جائے حادثہ",
     witness: "عینی شاہد کا مقام",
+    liveCaller: "کال کرنے والے کا موجودہ مقام",
+    liveCrew: "عملے کا موجودہ مقام",
     suggestion: "تجویز کردہ مقام",
     start: "نمونہ ابتدائی مقام",
     destination: "آمد کی اطلاع",
@@ -334,7 +338,7 @@ export function mountMap(el, initial = {}) {
       icon: markerIcon(kind, capability),
       title,
       alt: title,
-      zIndexOffset: kind === "scene" ? 200 : 0,
+      zIndexOffset: ["scene", "suggestion"].includes(kind) ? 200 : 0,
     })
       .bindTooltip(plainText(title), { direction: "top", offset: [0, -13] })
       .on("tooltipopen", (event) =>
@@ -370,7 +374,7 @@ export function mountMap(el, initial = {}) {
       state.pin,
       state.witness,
       ...assignments.map((a) =>
-        ["arrived", "cleared"].includes(a.status) ? a.pin : a.start,
+        a.crew_gps?.point || (["arrived", "cleared"].includes(a.status) ? a.pin : a.start),
       ),
     ]
       .filter(validPoint)
@@ -441,6 +445,7 @@ export function mountMap(el, initial = {}) {
       state.desk,
       state.pin,
       state.witness,
+      state.callerLive,
       suggested,
       assignments,
       state.candidates,
@@ -451,7 +456,8 @@ export function mountMap(el, initial = {}) {
       state.desk,
       state.pin,
       suggested?.point,
-      assignments.map((a) => [a.assignment_id, a.route, a.start]),
+      state.callerLive,
+      assignments.map((a) => [a.assignment_id, a.route, a.start, Boolean(a.crew_gps)]),
     ]);
     if (overlayKey !== signature) {
       overlayKey = signature;
@@ -478,19 +484,21 @@ export function mountMap(el, initial = {}) {
           points.push(...coords);
         }
         const end = a.pin || state.pin;
-        const point = arrived && validPoint(end) ? end : a.start;
+        const live = validPoint(a.crew_gps?.point);
+        const point = live ? a.crew_gps.point : arrived && validPoint(end) ? end : a.start;
         if (validPoint(a.start)) points.push(latLng(a.start));
+        if (live) points.push(latLng(point));
         if (validPoint(point)) {
           const eta =
-            a.eta_seconds == null || arrived || a.status === "declined"
+            live || a.eta_seconds == null || arrived || a.status === "declined"
               ? null
               : Math.ceil(a.eta_seconds / 60) + " " + words.drive;
           const title =
-            a.unit_id + " · " + (arrived ? words.destination : words.start);
+            a.unit_id + " · " + (live ? words.liveCrew : arrived ? words.destination : words.start);
           // Offset the arrival marker so both it and the incident stay keyboard accessible.
           mark(
             point,
-            arrived && same(point, state.pin) ? "arrival" : "unit",
+            (arrived || live) && same(point, state.pin) ? "arrival" : "unit",
             title,
             a.capability,
             overlays,
@@ -498,7 +506,8 @@ export function mountMap(el, initial = {}) {
           );
         }
       }
-      mark(state.witness, "witness", words.witness);
+      mark(state.witness, "witness", state.callerLive ? words.liveCaller : words.witness);
+      if (state.callerLive && validPoint(state.witness)) points.push(latLng(state.witness));
       mark(state.pin, "scene", words.scene);
       if (validPoint(state.pin)) points.push(latLng(state.pin));
       if (suggested && validPoint(suggested.point)) {

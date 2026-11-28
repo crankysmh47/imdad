@@ -1,15 +1,17 @@
 import { capturePcmInput } from "./audio-capture.js";
 import { pcmEncoder } from "./voice.js";
+import { incidentGlyph } from "./glyphs.js";
 
 export function voiceNote(el, onState) {
   el.innerHTML = `
     <div class="note-controls">
-      <button type="button" data-record>Record message</button>
+      <button type="button" class="intake-record" data-record>${incidentGlyph("Microphone")}<span>Record message</span></button>
       <button type="button" data-reset hidden>Discard recording</button>
       <progress value="0" max="1" aria-label="Microphone level" hidden></progress><audio controls hidden aria-label="Preview voice message"></audio>
     </div>
     <p class="fine muted" role="status">Record up to 40 seconds.</p>`;
   const record = el.querySelector("[data-record]");
+  const recordText = record.querySelector("span");
   const reset = el.querySelector("[data-reset]");
   const player = el.querySelector("audio");
   const level = el.querySelector("progress");
@@ -45,7 +47,7 @@ export function voiceNote(el, onState) {
     url = null;
     chunks = [];
     player.hidden = reset.hidden = true;
-    record.textContent = "Record message";
+    recordText.textContent = "Record message";
     status.textContent = "Record up to 40 seconds.";
     onState(false);
   }
@@ -54,14 +56,14 @@ export function voiceNote(el, onState) {
     closeInput();
     if (!chunks.length) {
       status.textContent = "No audio was captured. Try recording again.";
-      record.textContent = "Record message";
+      recordText.textContent = "Record message";
       onState(false);
       return;
     }
     url = URL.createObjectURL(waveFile(chunks));
     player.src = url;
     player.hidden = reset.hidden = false;
-    record.textContent = "Record again";
+    recordText.textContent = "Record again";
     status.textContent = "Listen back or send your message.";
     onState(true);
   }
@@ -102,7 +104,7 @@ export function voiceNote(el, onState) {
       disconnectInput = disconnect;
       level.hidden = false;
       active = true;
-      record.textContent = "Stop recording";
+      recordText.textContent = "Stop recording";
       status.textContent = "Recording";
       timer = setTimeout(stop, 40000);
     } catch (e) {
@@ -149,7 +151,7 @@ function waveFile(chunks) {
   return new Blob([header, ...chunks], { type: "audio/wav" });
 }
 
-export function sendVoiceNote(caseId, token, chunks, signal) {
+export function sendVoiceNote(caseId, token, chunks, signal, onReceived) {
   return new Promise((resolve, reject) => {
     const url = new URL("/api/v1/voice", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -185,6 +187,16 @@ export function sendVoiceNote(caseId, token, chunks, signal) {
       if (typeof event.data !== "string") return;
       const message = JSON.parse(event.data);
       if (message.type === "error") return finish(new Error(message.detail));
+      if (message.type === "turn_saved") return finish();
+      if (message.type === "turn_received") {
+        clearTimeout(timer);
+        timer = setTimeout(
+          () => finish(new Error("Transcription is taking longer than expected. Retry this ticket.")),
+          75000,
+        );
+        onReceived?.();
+        return;
+      }
       if (message.type !== "ready") return;
       socket.send(JSON.stringify({ type: "turn_start" }));
       // Group small capture buffers to reduce the number of WebSocket frames.
@@ -198,13 +210,7 @@ export function sendVoiceNote(caseId, token, chunks, signal) {
       }
       for (let i = 0; i < samples.length; i += 16000)
         socket.send(samples.subarray(i, i + 16000));
-      socket.send(JSON.stringify({ type: "turn_end" }));
-      function drained() {
-        if (finished) return;
-        if (!socket.bufferedAmount) finish();
-        else setTimeout(drained, 40);
-      }
-      drained();
+      socket.send(JSON.stringify({ type: "turn_end", receipt: true }));
     };
   });
 }

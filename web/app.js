@@ -209,6 +209,7 @@ function voice(id, token, options = {}) {
       onSignal: options.onSignal,
       onDisconnect: options.onDisconnect,
       joinLabel: options.joinLabel,
+      autoConnect: options.autoConnect,
     }),
   );
   if (mode === "fixture")
@@ -391,7 +392,7 @@ const legal = {
   ],
   credits: [
     "Credits and licenses",
-    "Leaflet 1.9.4 · BSD 2-Clause. OpenStreetMap contributors · ODbL. Locally rendered Twin Cities atlas from OpenFreeMap / OpenMapTiles. Barlow, Barlow Condensed and Noto Nastaliq Urdu · SIL Open Font License. Nida-Grid mark and incident pictograms are original.",
+    "MapLibre GL JS 5.15.0 · BSD 3-Clause. OpenFreeMap / OpenMapTiles vector map. Mapzen terrain tiles · USGS / NOAA sources. Leaflet 1.9.4 · BSD 2-Clause. OpenStreetMap contributors · ODbL. Locally rendered Twin Cities atlas from OpenFreeMap / OpenMapTiles. Barlow, Barlow Condensed and Noto Nastaliq Urdu · SIL Open Font License. Nida-Grid mark and incident pictograms are original.",
   ],
 };
 function legalPage(page) {
@@ -401,6 +402,9 @@ function legalPage(page) {
     '<div class="panel legal-body"><p>' +
     esc(copy) +
     "</p>" +
+    (page === "privacy"
+      ? "<p>Optional live GPS is visible to the assigned desk and to the original caller. Anyone opening a shared tracking link sees response status and estimated routes. Live GPS expires when updates stop.</p>"
+      : "") +
     (page === "credits"
       ? '<ul><li><a href="/vendor/leaflet/LICENSE">Leaflet license</a></li><li><a href="/maps/CREDITS.md">Map data sources</a></li><li><a href="/brand/OFL.txt">Barlow license</a></li><li><a href="/brand/OFL-Noto-Nastaliq-Urdu.txt">Nastaliq license</a></li></ul>'
       : "") +
@@ -533,6 +537,19 @@ attachCommands(() => [
   { name: "Rescue Team", run: () => nav("staff") },
   { name: "Switch language", run: () => $("#language-switch").click() },
   { name: "Switch color theme", run: () => $("#theme-switch").click() },
+  ...(document.body.classList.contains("dispatcher-3d")
+    ? [
+        {
+          name: "Replay locating",
+          run: () =>
+            document.dispatchEvent(
+              Object.assign(new Event("dispatcher-command"), {
+                key: "dispatcher-replay",
+              }),
+            ),
+        },
+      ]
+    : []),
   ...($("#command-open").dataset.demo === "true"
     ? [{ name: "Run the 60-second demo", run: () => nav("demo") }]
     : []),

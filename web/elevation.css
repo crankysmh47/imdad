@@ -824,6 +824,128 @@ body[data-theme="dark"] .leaflet-container button.ng-map-mode {
   position: static;
   background: transparent;
 }
+.intake-contact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 10px;
+}
+.intake-contact #note {
+  grid-row: span 2;
+  min-width: 0;
+}
+.intake-contact #call-info,
+.report-layout #wit {
+  margin: 6px 0 0;
+}
+.intake-record,
+.intake-call {
+  width: 100%;
+  min-height: 90px;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 6px;
+  line-height: 1.2;
+  text-align: center;
+}
+.intake-contact button.intake-record {
+  background: var(--dark);
+  color: #f7f3e5;
+  border-color: var(--dark);
+}
+.intake-contact button.intake-record:focus-visible {
+  outline-offset: 3px;
+}
+.intake-call {
+  background: var(--surface-2);
+}
+.intake-record svg,
+.intake-call svg {
+  width: 29px;
+  height: 29px;
+}
+.intake-gps {
+  width: 100%;
+  min-height: 48px;
+  gap: 9px;
+  justify-content: flex-start;
+  margin-block-start: 8px;
+  background: var(--surface-2);
+}
+.intake-gps svg,
+.voice-receipt svg {
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+}
+.intake-gps[aria-pressed="true"],
+.location-controls button[aria-pressed="true"] {
+  border-color: var(--safe);
+}
+.report-layout #manual-intake,
+.report-layout #desk-override {
+  margin-block-start: 12px;
+}
+.intake-transfer {
+  margin-block-start: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+#note-send {
+  margin-block-start: 10px;
+}
+.voice-receipt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-block-end: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-3);
+}
+.voice-receipt strong {
+  display: block;
+  font-size: 1.08rem;
+}
+.voice-receipt p,
+.location-controls p {
+  margin: 3px 0 0;
+}
+.location-controls {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.crew-live-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.crew-live-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 7px 0;
+  border-block-end: 1px solid var(--line);
+}
+.crew-live-list bdi {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 781px) {
+  .report-layout #intake,
+  .report-layout .report-map {
+    grid-row: 1;
+  }
+  .report-layout #intake {
+    grid-column: 2;
+  }
+  .report-layout .report-map {
+    grid-column: 1;
+  }
+}
 [lang="ur"] .crew-location,
 [lang="ur"] .facts dt {
   text-transform: none;

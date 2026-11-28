@@ -7,7 +7,19 @@ export function mountResizers(grid) {
     const key = "nida.pane." + pane;
     const [min, max, fallback] =
       pane === "queue" ? [176, 320, 218] : [320, 520, 370];
-    let size = Number(localStorage.getItem(key)) || fallback;
+    const stored = () => {
+      try {
+        return Number(localStorage.getItem(key)) || fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const remember = () => {
+      try {
+        localStorage.setItem(key, size);
+      } catch {}
+    };
+    let size = stored();
     const set = (width) => {
       size = Math.round(Math.max(min, Math.min(max, width)));
       grid.style.setProperty(prop, size + "px");
@@ -41,7 +53,7 @@ export function mountResizers(grid) {
       () => {
         if (!drag) return;
         drag = null;
-        localStorage.setItem(key, size);
+        remember();
       },
       options,
     );
@@ -57,7 +69,7 @@ export function mountResizers(grid) {
               ? max
               : size + (e.key === "ArrowRight" ? 8 : -8) * factor(),
         );
-        localStorage.setItem(key, size);
+        remember();
       },
       options,
     );
