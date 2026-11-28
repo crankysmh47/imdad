@@ -1,11 +1,11 @@
 /**
- * Global Nida-Grid Shell matching the original screenshots:
+ * Global Imdad Shell matching the original screenshots:
  * 1. Deep-green topbar (#163632) with 2px bottom amber rule (#E9B748):
- *    - Left: square cross/node emblem + NIDA (cream) GRID (amber) wordmark
+ *    - Left: square cross/node emblem and Imdad wordmark
  *    - Tabs: Civilian & Rescue Team ONLY (active tab gets bottom amber underline)
  *    - Right: outlined TRAINING DEMO badge with 5x5 amber square
  * 2. Breadcrumb + PKT mono clock row + quiet outlined language toggle + 1px hairline rule
- * 3. Footer: Nida-Grid / Twin Cities dispatch on left; underlined Privacy, Demo terms, Credits,
+ * 3. Footer: Imdad / Twin Cities dispatch on left; underlined Privacy, Demo terms, Credits,
  *    plus quiet Reduce motion toggle on right; subtle training disclaimer beneath.
  */
 
@@ -33,15 +33,9 @@ export function renderShell({
         { className: "site-topbar-left" },
         el(
           "a",
-          { href: "#", className: "site-brand", "aria-label": "Nida-Grid home" },
+          { href: "#", className: "site-brand", "aria-label": "Imdad home" },
           logoMark({ size: 24 }),
-          el(
-            "span",
-            { className: "site-wordmark" },
-            el("span", { className: "word-nida" }, "NIDA"),
-            " ",
-            el("span", { className: "word-grid" }, "GRID")
-          )
+          el("span", { className: "site-wordmark" }, t("appName"))
         ),
         el(
           "nav",
@@ -135,7 +129,7 @@ export function renderShell({
     className: "shell-theme", "aria-label": t("theme"),
     onChange: (event) => {
       document.documentElement.dataset.theme = event.target.value;
-      try { localStorage.setItem("ng_theme", event.target.value); } catch {}
+      try { localStorage.setItem("imdad_theme", event.target.value); } catch {}
     },
   }, ...["system", "light", "dark"].map((value) => el("option", { value }, t("theme" + value[0].toUpperCase() + value.slice(1)))));
   theme.value = document.documentElement.dataset.theme || "system";
@@ -146,7 +140,7 @@ export function renderShell({
     el(
       "div",
       { className: "site-footer-row" },
-      el("span", {}, "Nida-Grid  /  Twin Cities dispatch"),
+      el("span", {}, t("appName") + "  /  Twin Cities dispatch"),
       el(
         "div",
         { className: "site-footer-links" },

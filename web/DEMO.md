@@ -4,11 +4,13 @@ Use fictional reports and separate browser tabs for the caller, dispatcher and c
 
 ## Scripted fixture
 
-Run `python run.py` and open the printed URL. Choose **Run the 60-second demo**. The walkthrough creates a Rawalpindi case, streams a scripted Urdu report and confirms the scene. In the dispatcher view, approve the recommended ambulance. **Demo caller phrase** adds the scripted fire report for reassessment. Staff sign-ins use passcode `fixture`.
+Run `python run.py` and open the printed URL. Choose **Run the 60-second demo**. The walkthrough creates a Rawalpindi case, streams a scripted Urdu report and confirms the scene. In the dispatcher view, approve the recommended ambulance. **Demo caller phrase** adds the scripted fire report for reassessment. Staff sign-ins use passcode `imdad`.
 
 ## Live backend
 
 For a direct in-app conversation, choose a scene pin or use **My location**, optionally attach a photo, and select **Call a dispatcher**. At the desk, open the **Call waiting** ticket and select **Answer call**. Use the ticket’s map, scene photos, and **Fill in case details** while talking. The separate **Call 1122** link opens the official phone dialer.
+
+The map’s **Return to Islamabad and Rawalpindi** control restores the area view. It preserves the selected ticket and any scene or witness pin. A voice note made before placing a call is available on the same ticket through **Play caller recording**.
 
 1. Open **Civilian** and tap **Record voice report**. Say “فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔” Tap **Stop and send** to open the ticket. You can also place a pin before recording.
 2. Sign in on another tab as dispatcher `rawalpindi` and open the new case. Check the Urdu transcript and evidence, confirm the scene and dispatch an ambulance. To correct the report, select a source turn under **Correct report and read back**, enter the correction and the Urdu wording, and send it to the caller for confirmation.

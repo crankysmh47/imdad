@@ -89,11 +89,11 @@ def sample_catalog() -> dict:
     """Inspectable catalog covering all eight partner simulations (F59-F66)."""
     return {
         "F59": pre_arrival_script(),
-        "F60": incoming_call("NG-sample"),
+        "F60": incoming_call("IMD-sample"),
         "F61": fleet_lookup("rawalpindi", []),
-        "F62": send_assignment("demo-sample", "RWP-A2", "NG-sample"),
+        "F62": send_assignment("demo-sample", "RWP-A2", "IMD-sample"),
         "F63": traffic_condition(),
-        "F64": whatsapp_tracking("NG-sample", "demo-token", "2026-11-28T00:00:00+00:00"),
+        "F64": whatsapp_tracking("IMD-sample", "demo-token", "2026-11-28T00:00:00+00:00"),
         "F65": hospital_availability(),
         "F66": mutual_aid(),
     }

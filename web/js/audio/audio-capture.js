@@ -92,7 +92,7 @@ export function createAudioCapture() {
       try {
         await audioCtx.audioWorklet.addModule("/js/audio/worklet-processor.js");
         if (attempt !== generation) throw cancelled();
-        workletNode = new AudioWorkletNode(ctx, "nida-pcm-capture", {
+        workletNode = new AudioWorkletNode(ctx, "imdad-pcm-capture", {
           numberOfInputs: 1,
           numberOfOutputs: 1,
           channelCount: 1,

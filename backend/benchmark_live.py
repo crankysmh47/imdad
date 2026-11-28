@@ -41,18 +41,18 @@ def _load_pcm_16k(wav_path: Path) -> bytes:
 
 
 def main() -> None:
-    audio_dir = Path(os.getenv("NIDA_BENCH_AUDIO_DIR", r"C:\Users\Hank47\AppData\Local\Temp\nida_urdu_bench"))
+    audio_dir = Path(os.getenv("IMDAD_BENCH_AUDIO_DIR", r"C:\Users\Hank47\AppData\Local\Temp\nida_urdu_bench"))
     for idx in range(1, 6):
         assert (audio_dir / f"call_{idx}.wav").is_file(), f"Missing {audio_dir / f'call_{idx}.wav'}"
 
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = Path(tmpdir) / "nida_bench.sqlite3"
-        os.environ["NIDA_DB_PATH"] = str(db_path)
-        os.environ["NIDA_PASSCODE"] = "bench-pass"
-        os.environ["NIDA_LLM_PROVIDER"] = "auto"
-        os.environ["NIDA_ASR_PROVIDER"] = "auto"
-        os.environ["NIDA_OSRM_BASE"] = os.getenv("NIDA_OSRM_BASE", "https://router.project-osrm.org")
-        os.environ["NIDA_ANALYSIS_DISABLED"] = "0"
+        os.environ["IMDAD_DB_PATH"] = str(db_path)
+        os.environ["IMDAD_PASSCODE"] = "bench-pass"
+        os.environ["IMDAD_LLM_PROVIDER"] = "auto"
+        os.environ["IMDAD_ASR_PROVIDER"] = "auto"
+        os.environ["IMDAD_OSRM_BASE"] = os.getenv("IMDAD_OSRM_BASE", "https://router.project-osrm.org")
+        os.environ["IMDAD_ANALYSIS_DISABLED"] = "0"
 
         print("Warming up CUDA Whisper and Local Qwen LLM...")
         t_warm = time.perf_counter()

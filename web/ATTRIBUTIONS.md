@@ -1,6 +1,6 @@
-# Nida-Grid Frontend Attributions & Licenses
+# Imdad Frontend Attributions & Licenses
 
-Nida-Grid is a **training prototype** for Rawalpindi and Islamabad dispatch desks. All fictional unit rosters, simulated WhatsApp previews, and local gazetteer coordinates are explicitly labeled in the UI.
+Imdad is a **training prototype** for Rawalpindi and Islamabad dispatch desks. All fictional unit rosters, simulated WhatsApp previews, and local gazetteer coordinates are explicitly labeled in the UI.
 
 ## Libraries (Vendored Locally under `web/vendor/`)
 
@@ -27,5 +27,5 @@ Nida-Grid is a **training prototype** for Rawalpindi and Islamabad dispatch desk
 
 ## Original Artwork & Local Data
 
-- **Nida-Grid Mark & Pictograms (`web/js/core/icons.js`)** — All Nida-Grid square cross/node emblem, unit, and minimal control SVG glyphs are original vector artwork created for Nida-Grid with uniform stroke weight.
-- **Twin Cities Training Gazetteer (`web/data/gazetteer.json`)** — Local Rawalpindi/Islamabad landmark and sector coordinates verified against OpenStreetMap data for offline/keyless training demonstration.
+- **Imdad Mark & Pictograms (`web/js/core/icons.js`)** — All Imdad square cross/node emblem, unit, and minimal control SVG glyphs are original vector artwork created for Imdad with uniform stroke weight.
+- **Twin Cities Training Gazetteer (`web/data/gazetteer.json`)** — The 50 Islamabad and 50 Rawalpindi entries use the OpenStreetMap Pakistan extract from Geofabrik. Each verified entry links to its source geometry. Area and road references support review and require a scene pin. Super Market (F-6 Markaz), Rawal Dam Chowk, Peshawar Road, Kamalabad, Koral Town and supplemental Bahria Town Phases 5 and 6 have no verified geometry in this release. [Pakistan extract](https://download.geofabrik.de/asia/pakistan.html)

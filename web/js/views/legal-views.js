@@ -1,6 +1,6 @@
 /**
  * Credits (#credits), Privacy (#privacy), and Demo Terms (#terms) pages
- * rendered inside the restored Nida-Grid shell with sentence-case headings and 2px dark rule.
+ * rendered inside the restored Imdad shell with sentence-case headings and 2px dark rule.
  */
 
 import { el, clearNode } from "../core/utils.js";
@@ -27,7 +27,7 @@ export function mountLegalView(container, route) {
 
     if (route === "credits") {
       panel.append(
-        el("p", {}, "Nida-Grid is a training prototype for Rawalpindi and Islamabad dispatch desks. All third-party libraries and fonts are vendored locally under web/vendor/."),
+        el("p", {}, "Imdad is a training prototype for Rawalpindi and Islamabad dispatch desks. All third-party libraries and fonts are vendored locally under web/vendor/."),
         el("h2", {}, "Mapping"),
         el(
           "ul",
@@ -49,11 +49,11 @@ export function mountLegalView(container, route) {
           el("li", {}, el("strong", {}, "Noto Nastaliq Urdu"), ": Urdu RTL intake and live transcript.")
         ),
         el("h2", {}, "Original artwork and training data"),
-        el("p", {}, "The Nida-Grid square cross/node emblem and all minimal map/unit SVG glyphs are original vector artwork created for this project. Local landmark coordinates in web/data/gazetteer.json are verified against OpenStreetMap for training demonstration.")
+        el("p", {}, "The Imdad square cross/node emblem and all minimal map/unit SVG glyphs are original vector artwork created for this project. Local landmark coordinates in web/data/gazetteer.json are verified against OpenStreetMap for training demonstration.")
       );
     } else if (route === "privacy") {
       panel.append(
-        el("p", {}, "Nida-Grid is a demonstration and training prototype. Do not enter real personal phone numbers, medical records, or real-life emergency reports."),
+        el("p", {}, "Imdad is a demonstration and training prototype. Do not enter real personal phone numbers, medical records, or real-life emergency reports."),
         el("p", {}, "In-app calls stream audio while you hold to speak. Voice reports are recorded in your browser for preview and sent when you submit them. Your language, motion, and view preferences are stored in this browser."),
         el("p", {}, "Live device location is optional. The assigned desk can see the caller and crew positions while they are shared, and the original caller can see the assigned crew. The last position expires after updates stop."),
         el("p", {}, "Scoped tracking links show case status, the scene pin, and assigned unit progress. The server omits transcripts, audit events, and live GPS coordinates from those links.")
@@ -61,7 +61,7 @@ export function mountLegalView(container, route) {
     } else {
       panel.append(
         el("p", {}, "Training demo only. Fictional rosters and simulated notifications. Not an operational emergency line."),
-        el("p", {}, "Nida-Grid is not connected to Punjab Rescue 1122, Islamabad emergency services, WhatsApp, or Meta. All dispatch rosters, dispatch receipts, and WhatsApp previews are simulated for training and hackathon evaluation."),
+        el("p", {}, "Imdad is not connected to Punjab Rescue 1122, Islamabad emergency services, WhatsApp, or Meta. All dispatch rosters, dispatch receipts, and WhatsApp previews are simulated for training and hackathon evaluation."),
         el("p", {}, "If you are experiencing a real life-threatening emergency in Pakistan, dial 1122 immediately."),
         el("p", {}, "AI-extracted incident facts and suggested units require explicit human dispatcher review and approval before any demo unit is assigned.")
       );

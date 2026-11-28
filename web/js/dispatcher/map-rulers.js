@@ -1,5 +1,5 @@
 /**
- * Clean map chrome for the Nida-Grid dispatcher Incident map:
+ * Clean map chrome for the Imdad dispatcher Incident map:
  * Edge-to-edge full-bleed map stage with metric scale bar, coordinate readout,
  * accessible control cluster, and locating choreography overlay (scan line + candidate reticles).
  */
@@ -13,6 +13,7 @@ export function createMapChrome({
   onZoomIn = () => {},
   onZoomOut = () => {},
   onFitBounds = () => {},
+  onReturnArea = () => {},
   onSkipLocating = () => {},
 } = {}) {
   // Top-left HUD (locating chip + subtle fallback/DEM notices + aria-live)
@@ -27,7 +28,8 @@ export function createMapChrome({
     { className: "map-controls", role: "group", "aria-label": "Map controls" },
     el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomIn"), title: t("mapZoomIn"), onClick: onZoomIn }, icon("plus", { size: 15 })),
     el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapZoomOut"), title: t("mapZoomOut"), onClick: onZoomOut }, icon("minus", { size: 15 })),
-    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapFitBounds"), title: t("mapFitBounds"), onClick: onFitBounds }, icon("fitBounds", { size: 15 }))
+    el("button", { type: "button", className: "map-ctrl-btn", "aria-label": t("mapFitBounds"), title: t("mapFitBounds"), onClick: onFitBounds }, icon("fitBounds", { size: 15 })),
+    el("button", { type: "button", className: "map-ctrl-btn map-area-btn", "aria-label": t("mapReturnArea"), title: t("mapReturnArea"), onClick: onReturnArea }, icon("pin", { size: 15 }))
   );
 
   // Bottom-left compact scale + coordinate readout
@@ -49,6 +51,8 @@ export function createMapChrome({
   const locatingLayer = el("div", { className: "locating-layer" }, scanline, reticlesContainer);
 
   stageEl.append(hudTop, controls, hudBottom, locatingLayer);
+  let locatingPhase = "";
+  let scanAnimation = null;
 
   function updateBounds({ west, east, south, north, zoom = 12 }) {
     if (!Number.isFinite(west) || !Number.isFinite(east) || !Number.isFinite(south) || !Number.isFinite(north)) return;
@@ -79,10 +83,16 @@ export function createMapChrome({
   }
 
   function renderLocatingFrame(frame, projectFn) {
+    const phase = frame?.phase || "idle";
+    if (phase === locatingPhase) return;
+    locatingPhase = phase;
+    scanAnimation?.cancel();
+    scanAnimation = null;
     if (!frame || frame.phase === "idle") {
       locatingChip.classList.add("hidden");
       scanline.style.opacity = "0";
       clearNode(reticlesContainer);
+      locatingLive.textContent = "";
       return;
     }
 
@@ -97,7 +107,7 @@ export function createMapChrome({
         : frame.phase === "converging"
         ? `${t("locatingMatching")}: ${frame.target?.name || frame.phrase}`
         : frame.phase === "locked"
-        ? `${t("locatingLocked")}: ${frame.target?.name || formatCoord(frame.target?.coords)}`
+        ? `${t(frame.target?.confirmed ? "locatingLocked" : "sourceGazetteer")}: ${frame.target?.name || formatCoord(frame.target?.coords)}`
         : t("locatingUnresolved");
 
     locatingChip.appendChild(icon("reticle", { size: 14 }));
@@ -121,27 +131,19 @@ export function createMapChrome({
       locatingLive.textContent = statusText;
     }
 
-    if (frame.phase === "scanning" && !frame.reducedMotion) {
-      const w = locatingLayer.clientWidth || 600;
-      scanline.style.opacity = "0.85";
-      scanline.style.transform = `translateX(${Math.round(frame.scanProgress * w)}px)`;
-    } else {
-      scanline.style.opacity = "0";
+    if (frame.phase === "scanning" && !frame.reducedMotion && scanline.animate) {
+      scanAnimation = scanline.animate([
+        { opacity: 0.65, transform: "translateX(0)" },
+        { opacity: 0, transform: `translateX(${locatingLayer.clientWidth}px)` },
+      ], { duration: 150, easing: "ease-out" });
     }
 
-    if ((frame.phase === "scanning" || frame.phase === "matching") && frame.target?.coords && !frame.reducedMotion) {
-      const [tlng, tlat] = frame.target.coords;
-      const jitter = (1 - frame.progress) * 0.04;
-      const rLat = tlat + Math.sin(frame.elapsed * 0.04) * jitter;
-      const rLng = tlng + Math.cos(frame.elapsed * 0.03) * jitter;
-      coordReadout.textContent = `${rLat.toFixed(5)}N, ${rLng.toFixed(5)}E`;
-    } else if (frame.target?.coords && (frame.phase === "converging" || frame.phase === "locked")) {
+    if (frame.target?.confirmed && frame.target?.coords && frame.phase === "locked") {
       coordReadout.textContent = formatCoord(frame.target.coords, 5);
     }
 
     clearNode(reticlesContainer);
     if (frame.visibleCandidates && frame.visibleCandidates.length && typeof projectFn === "function" && !frame.reducedMotion) {
-      const scale = frame.phase === "converging" ? Math.max(0.55, 1.25 - frame.convergeProgress * 0.65) : 1;
       for (const cand of frame.visibleCandidates) {
         if (!cand.coords || cand.opacity <= 0.02) continue;
         const pt = projectFn(cand.coords);
@@ -156,19 +158,18 @@ export function createMapChrome({
           el(
             "span",
             { className: "reticle-label mono" },
-            cand.confidence != null ? `${cand.name} ${Math.round(cand.confidence * 100)}%` : cand.name
+            cand.name
           )
         );
         ret.style.left = `${pt.x}px`;
         ret.style.top = `${pt.y}px`;
-        ret.style.opacity = String(cand.opacity);
-        ret.style.transform = `scale(${scale.toFixed(3)})`;
         reticlesContainer.appendChild(ret);
       }
     }
   }
 
   function destroy() {
+    scanAnimation?.cancel();
     for (const node of [hudTop, controls, hudBottom, locatingLayer]) {
       node.remove();
     }

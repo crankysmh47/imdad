@@ -1,5 +1,5 @@
 /**
- * Central reactive store for Nida-Grid.
+ * Central reactive store for Imdad.
  * Single source of truth for sessions, health, preferences, dispatcher state,
  * voice state, locating state, and transient toasts.
  */
@@ -8,14 +8,23 @@ import { safeJsonGet, safeJsonSet, safeStorageGet, safeStorageSet, uuid } from "
 import { setLang } from "./i18n.js";
 
 const STORAGE_KEYS = {
-  lang: "ng_lang",
-  reducedMotion: "ng_reduced_motion",
-  dispatcherSession: "ng_session_dispatcher",
-  crewSession: "ng_session_crew",
-  callerSession: "ng_session_caller",
-  trackingSession: "ng_session_tracking",
-  paneWidths: "ng_dispatcher_panes_v3",
+  lang: "imdad_lang",
+  reducedMotion: "imdad_reduced_motion",
+  dispatcherSession: "imdad_session_dispatcher",
+  crewSession: "imdad_session_crew",
+  callerSession: "imdad_session_caller",
+  trackingSession: "imdad_session_tracking",
+  paneWidths: "imdad_dispatcher_panes_v3",
 };
+
+for (const key of Object.values(STORAGE_KEYS)) {
+  const storage = key.startsWith("imdad_session_") ? "sessionStorage" : "localStorage";
+  const legacyKey = key.replace("imdad_", "ng_");
+  const legacyValue = safeStorageGet(legacyKey, null, storage);
+  if (legacyValue === null) continue;
+  if (safeStorageGet(key, null, storage) === null) safeStorageSet(key, legacyValue, storage);
+  if (safeStorageGet(key, null, storage) !== null) safeStorageSet(legacyKey, null, storage);
+}
 
 function restoreSession(role, legacyKey) {
   const key = STORAGE_KEYS[`${role}Session`];

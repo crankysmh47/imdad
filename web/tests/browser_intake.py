@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--base", required=True)
-parser.add_argument("--passcode", default="fixture")
+parser.add_argument("--passcode", default="imdad")
 args = parser.parse_args()
 base = args.base.rstrip("/")
 
@@ -60,7 +60,7 @@ with sync_playwright() as playwright:
     expect(caller.get_by_text("Sharing live location", exact=True)).to_be_visible(timeout=12000)
     caller.wait_for_function("document.documentElement.scrollWidth <= innerWidth")
 
-    ticket = caller.evaluate("JSON.parse(sessionStorage.getItem('ng_session_caller'))")
+    ticket = caller.evaluate("JSON.parse(sessionStorage.getItem('imdad_session_caller'))")
     case_path = "/cases/" + ticket["case_id"]
     staff = request("/session", role="dispatcher", id="rawalpindi", passcode=args.passcode)["token"]
     view = request(case_path, staff)
@@ -75,7 +75,7 @@ with sync_playwright() as playwright:
     crew = context.new_page()
     crew.on("pageerror", lambda error: errors.append(str(error)))
     crew_session = request("/session", role="crew", id=unit["unit_id"], passcode=args.passcode)
-    crew.add_init_script(f"sessionStorage.setItem('ng_session_crew', {json.dumps(json.dumps(crew_session))});")
+    crew.add_init_script(f"sessionStorage.setItem('imdad_session_crew', {json.dumps(json.dumps(crew_session))});")
     crew.goto(base + "/#crew")
     crew.get_by_role("button", name="Acknowledge").click()
     crew.get_by_role("button", name="Share live location").click()

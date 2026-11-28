@@ -1,5 +1,5 @@
 /**
- * AudioWorkletProcessor for Nida-Grid push-to-talk microphone capture.
+ * AudioWorkletProcessor for Imdad push-to-talk microphone capture.
  * Batches mono Float32 samples into ~2048-sample frames before posting to main thread.
  */
 
@@ -31,4 +31,4 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("nida-pcm-capture", PcmCaptureProcessor);
+registerProcessor("imdad-pcm-capture", PcmCaptureProcessor);

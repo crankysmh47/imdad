@@ -4,12 +4,32 @@ import base64
 import binascii
 import io
 import warnings
+import wave
 from hashlib import sha256
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 MAX_IMAGE = 4 * 1024 * 1024
 MAX_PHOTOS = 4
+MAX_VOICE_BYTES = 1_920_000
+
+
+async def read_voice_note(request: Request) -> bytes:
+    payload = bytearray()
+    async for chunk in request.stream():
+        payload.extend(chunk)
+        if len(payload) > MAX_VOICE_BYTES + 44:
+            raise HTTPException(413, "Keep recordings under one minute.")
+    try:
+        with wave.open(io.BytesIO(payload)) as clip:
+            if (clip.getnchannels(), clip.getsampwidth(), clip.getframerate()) != (1, 2, 16000):
+                raise ValueError("Unexpected audio format")
+            pcm = clip.readframes(clip.getnframes())
+            if not pcm or len(pcm) > MAX_VOICE_BYTES or len(pcm) % 2:
+                raise ValueError("Invalid sample count")
+            return pcm
+    except (ValueError, wave.Error, EOFError) as error:
+        raise HTTPException(422, "Record a message before sending it.") from error
 
 
 def scene_photo(data):

@@ -21,10 +21,10 @@ def create_app(live: bool = False, api_only: bool = False) -> FastAPI:
     else:
         from mock.api import router
 
-    app = FastAPI(title="Nida-Grid")
+    app = FastAPI(title="Imdad")
     origins = [
         value.strip()
-        for value in os.getenv("NIDA_FRONTEND_ORIGINS", "").split(",")
+        for value in os.getenv("IMDAD_FRONTEND_ORIGINS", "").split(",")
         if live and value.strip()
     ]
     app.state.frontend_origins = origins
@@ -44,7 +44,7 @@ def create_app(live: bool = False, api_only: bool = False) -> FastAPI:
         return response
 
     app.include_router(router)
-    if not (api_only or (live and os.getenv("NIDA_API_ONLY") == "1")):
+    if not (api_only or (live and os.getenv("IMDAD_API_ONLY") == "1")):
         app.mount("/", StaticFiles(directory=ROOT / "web", html=True))
     return app
 

@@ -76,7 +76,7 @@ export function createAnalysisPane({
   const scroll = el("div", { className: "analysis-scroll" });
   const root = el("section", { className: "disp-pane disp-pane-right", "aria-label": t("analysisTitle") }, head, scroll);
 
-  function render({ caseView = null, token = "", selectedUnitId = null, localPin = null, conflict = null, locatingTarget = null }) {
+  function render({ caseView = null, loading = false, token = "", selectedUnitId = null, localPin = null, conflict = null, locatingTarget = null }) {
     headTitle.textContent = t("analysisTitle");
     closeBtn.setAttribute("aria-label", t("closeCasePanel"));
     closeBtn.setAttribute("title", t("closeCasePanel"));
@@ -93,6 +93,7 @@ export function createAnalysisPane({
     if (!caseView) {
       headBadge.classList.add("hidden");
       closeBtn.classList.add("hidden");
+      if (loading) scroll.append(el("p", { className: "field-hint", role: "status" }, t("loadingCase")));
       return;
     }
 
@@ -108,13 +109,19 @@ export function createAnalysisPane({
     const tags = assessment?.tags || [];
     const gaz = getGazetteer();
     const landmarkEntry = caseView.pin ? nearestLandmark(caseView.pin, gaz) : null;
+    const location = caseView.location_suggestion;
+    const suggestion = !caseView.pin_confirmed && location;
+    const suggestedLabel = [caseView.spoken_scene, suggestion?.qualifier].filter(Boolean).join(" · ");
     const placeLabel =
       caseView.operator_details?.landmark ||
+      suggestedLabel ||
       assessment?.place_text ||
       locatingTarget?.name ||
       landmarkEntry?.name ||
       (caseView.pin ? formatCoord(caseView.pin, 4) : t("locatingUnresolved"));
-    const locationSourceLabel = caseView.pin
+    const locationSourceLabel = suggestion?.name
+      ? t(caseView.pin ? "sourceGazetteer" : "locationApproximate")
+      : caseView.pin
       ? t("sourceApi")
       : locatingTarget?.source === "gazetteer"
       ? t("sourceGazetteer")
@@ -164,10 +171,14 @@ export function createAnalysisPane({
         el(
           "div",
           { style: "display:flex;justify-content:space-between;gap:8px;font-size:0.75rem;color:var(--ink-2);" },
-          bdiMono(formatCoord(localPin || caseView.pin || locatingTarget?.coords, 5)),
+          bdiMono(formatCoord(localPin || caseView.pin, 5)),
           el("span", {}, locationSourceLabel)
         ),
-        localPin ? el("div", { style: "font-size:0.75rem;color:var(--rust);" }, t("manualPinNote")) : null
+        localPin ? el("div", { style: "font-size:0.75rem;color:var(--rust);" }, t("manualPinNote")) : null,
+        suggestion?.evidence ? el("div", { className: "field-hint", dir: "auto" }, suggestion.evidence) : null,
+        suggestion?.boundary_sensitive ? el("div", { className: "field-hint" }, t("locationConfirmSide")) : null,
+        suggestion?.candidates?.length > 1 && !suggestion.name ? el("div", { className: "field-hint" },
+          t("locationMultiple") + " " + suggestion.candidates.map(({name, evidence}) => name + " (“" + evidence + "”)").join(" · ")) : null
       ),
       el(
         "div",

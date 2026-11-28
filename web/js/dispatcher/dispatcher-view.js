@@ -59,13 +59,13 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   let lastLocatingTarget = null;
   let pendingDropLocalPin = false;
   let polling = false;
+  let caseRequest = null;
+  let loadingCaseId = null;
 
   const locatingCtrl = createLocatingController({
     onPhaseChange: (phase, run) => {
       if (destroyed || !mapEngine) return;
-      if (phase === "scanning" && run.variant === "full") {
-        mapEngine.flyOverview();
-      } else if (phase === "converging" && run.target?.coords) {
+      if (phase === "converging" && run.target?.coords) {
         mapEngine.flyLock(run.target.coords);
       } else if (phase === "locked" && run.target?.coords) {
         lastLocatingTarget = run.target;
@@ -88,6 +88,9 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
   function cleanupWorkbench() {
     locatingCtrl.cancel();
+    caseRequest?.abort();
+    caseRequest = null;
+    loadingCaseId = null;
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -159,7 +162,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     });
 
     let deskVal = initialDesk;
-    let passVal = state.health.mode === "fixture" ? "fixture" : "";
+    let passVal = state.health.mode === "fixture" ? "imdad" : "";
 
     const deskBtns = {};
     const deskSeg = el(
@@ -286,7 +289,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       mapUnits.push({ ...a, start: a.crew_gps.point, busy: true, source: "gps" });
     }
     const latestActiveAssign = [...(caseView.assignments || [])].reverse().find((a) => a.status !== "declined" && a.status !== "cleared");
-    const targetPin = caseView.pin || st.dispatcher.localPins[caseView.case_id] || lastLocatingTarget?.coords || null;
+    const targetPin = caseView.pin || st.dispatcher.localPins[caseView.case_id] || null;
 
     const assignedRoute = latestActiveAssign && assignmentRoute(latestActiveAssign);
     if (assignedRoute) {
@@ -315,9 +318,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           coords: targetPin,
           typeLabel: (caseView.assessment?.tags || []).join(" / ") || tStatus(caseView.status),
           place: caseView.spoken_scene || caseView.assessment?.place_text || lastLocatingTarget?.name || landmark?.name || "Scene pin",
-          sourceLabel: caseView.spoken_scene || (!caseView.pin && lastLocatingTarget?.source === "gazetteer")
+          sourceLabel: caseView.spoken_scene && !caseView.pin_confirmed
             ? t("sourceGazetteer") : caseView.pin ? t("sourceApi") : t("sourceLocalPin"),
-          confidence: !caseView.pin && lastLocatingTarget?.confidence != null ? lastLocatingTarget.confidence : null,
         }
       : null;
 
@@ -333,45 +335,34 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   function triggerLocatingForCase(caseView, { force = false, phraseOverride = null, variant = "full" } = {}) {
     if (!caseView || !mapEngine || destroyed) return;
     const latestCallerTurn = [...(caseView.turns || [])].reverse().find((tr) => tr.role === "caller");
-    const textToScan = phraseOverride || caseView.assessment?.place_text || latestCallerTurn?.text || "";
+    const textToScan = phraseOverride || latestCallerTurn?.text || caseView.assessment?.place_text || "";
     const locateKey = `${caseView.case_id}:${caseView.pin?.join(",") || ""}:${textToScan}`;
     if (!force && locateKey === lastLocatedKey) return;
     lastLocatedKey = locateKey;
 
     const gazMatch = matchLocations(textToScan, gazetteerEntries, { preferredDesk: caseView.desk, limit: 4 });
     let target = null;
-    let candidates = [];
+    const candidates = gazMatch.candidates.map((match) => ({
+      name: match.entry.name, coords: match.reference, isTarget: match === gazMatch.best,
+    }));
 
     if (Array.isArray(caseView.pin)) {
       const near = nearestLandmark(caseView.pin, gazetteerEntries);
       target = {
-        name: caseView.assessment?.place_text || gazMatch.best?.entry?.name || near?.name || "Caller scene pin",
+        name: caseView.spoken_scene || gazMatch.best?.entry?.name || near?.name || "Caller scene pin",
         coords: caseView.pin,
         source: "api",
-        confidence: null,
+        confirmed: caseView.pin_confirmed,
       };
-      candidates = [
-        { name: target.name, coords: target.coords, confidence: null, isTarget: true },
-        ...gazMatch.candidates
-          .filter((c) => c.entry.id !== gazMatch.best?.entry?.id)
-          .slice(0, 2)
-          .map((c) => ({ name: c.entry.name, coords: c.entry.coords, confidence: c.confidence, isTarget: false })),
-      ];
     } else if (gazMatch.best) {
       target = {
-        name: gazMatch.best.entry.name,
-        coords: gazMatch.best.entry.coords,
+        name: [gazMatch.best.entry.name, gazMatch.best.qualifier].filter(Boolean).join(" · "),
+        coords: gazMatch.best.reference,
         source: "gazetteer",
-        confidence: gazMatch.best.confidence,
       };
-      candidates = gazMatch.candidates.map((c, idx) => ({
-        name: c.entry.name,
-        coords: c.entry.coords,
-        confidence: c.confidence,
-        isTarget: idx === 0,
-      }));
     }
 
+    mapChrome?.renderLocatingFrame(null);
     lastLocatingTarget = target;
     locatingCtrl.start({
       phrase: gazMatch.best?.matchedAlias || target?.name || textToScan.slice(0, 32),
@@ -395,7 +386,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
   function syncWorkspaceCaseLayout() {
     if (!workspaceEl || destroyed) return;
-    const hasCase = Boolean(getSelectedCase());
+    const hasCase = Boolean(getState().dispatcher.selectedCaseId);
     const prev = workspaceEl.classList.contains("has-active-case");
     workspaceEl.classList.toggle("has-active-case", hasCase);
     if (prev !== hasCase && mapEngine) {
@@ -409,6 +400,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const caseView = getSelectedCase();
     analysisPane.render({
       caseView,
+      loading: loadingCaseId === st.selectedCaseId && Boolean(loadingCaseId),
       token: getState().sessions.dispatcher?.token,
       selectedUnitId: st.selectedUnitId,
       localPin: caseView ? st.localPins[caseView.case_id] || null : null,
@@ -435,25 +427,45 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     });
   }
 
-  async function selectCase(caseId, { focusMap = true, runLocating = true } = {}) {
+  async function selectCase(caseId, { focusMap = true, runLocating = false } = {}) {
     const st = getState();
-    const token = st.sessions.dispatcher?.token;
-    if (!caseId || !token) return;
+    const session = st.sessions.dispatcher;
+    if (!caseId || !session?.token || (st.dispatcher.selectedCaseId === caseId && caseRequest)) return;
 
     userClosedCase = false;
+    const switching = st.dispatcher.selectedCaseId !== caseId;
+    caseRequest?.abort();
+    const request = new AbortController();
+    caseRequest = request;
+    loadingCaseId = caseId;
     const newSet = new Set(st.dispatcher.newCaseIds);
     newSet.delete(caseId);
     patchDispatcher({ selectedCaseId: caseId, selectedUnitId: null, conflict: null, newCaseIds: newSet });
-    lastLocatingTarget = null;
+    if (switching) {
+      locatingCtrl.cancel();
+      mapEngine?.stopMotion();
+      lastLocatingTarget = null;
+    }
     drawerOpen = false;
     if (queuePane) queuePane.setDrawerOpen(false);
     renderQueue();
+    if (switching) {
+      bindVoiceToSelectedCase();
+      renderAnalysis();
+      renderSelectedCaseOnMap();
+      if (focusMap && getSelectedCase()?.pin) mapEngine?.fitIncidentAndUnit();
+    }
 
     try {
-      const { data, latencyMs } = await api.getCase(caseId, token);
-      if (destroyed) return;
+      const previous = st.dispatcher.caseDetails[caseId];
+      const { data, latencyMs } = await api.getCase(caseId, session.token, { signal: request.signal, retries: 0 });
+      if (destroyed || request.signal.aborted || getState().sessions.dispatcher !== session ||
+          getState().dispatcher.selectedCaseId !== caseId) return;
+      loadingCaseId = null;
+      if (st.dispatcher.caseDetails[caseId] !== previous) return;
+      const changed = JSON.stringify(data) !== JSON.stringify(previous);
+      if (!changed) return;
       setCaseDetail(data);
-      if (getState().dispatcher.selectedCaseId !== caseId) return;
       patchDispatcher({ lastLatencyMs: latencyMs, connectionStatus: "connected" });
       bindVoiceToSelectedCase();
       renderQueue();
@@ -461,11 +473,20 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       renderSelectedCaseOnMap();
       if (runLocating) {
         triggerLocatingForCase(data, { force: false });
-      } else if (focusMap && mapEngine) {
+      } else if (focusMap && switching && !previous?.pin && data.pin && mapEngine) {
         mapEngine.fitIncidentAndUnit();
       }
     } catch (err) {
-      handleApiError(err);
+      if (!destroyed && !request.signal.aborted && getState().sessions.dispatcher === session &&
+          getState().dispatcher.selectedCaseId === caseId) handleApiError(err);
+    } finally {
+      if (caseRequest === request) {
+        caseRequest = null;
+        if (loadingCaseId === caseId) {
+          loadingCaseId = null;
+          renderAnalysis();
+        }
+      }
     }
   }
 
@@ -480,17 +501,14 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       if (destroyed || getState().sessions.dispatcher !== session) return;
       const cases = data.cases || [];
       if (roster?.element.open) void roster.refresh();
-      let queueChanged = JSON.stringify(cases) !== JSON.stringify(st.dispatcher.cases);
-      let selectedChanged = false;
+      const queueChanged = JSON.stringify(cases) !== JSON.stringify(st.dispatcher.cases);
       const seen = st.dispatcher.seenCaseIds;
       const newIds = new Set(st.dispatcher.newCaseIds);
-      let newlyArrived = null;
 
       for (const c of cases) {
         if (!seen.has(c.case_id)) {
           if (seen.size > 0) {
             newIds.add(c.case_id);
-            newlyArrived = c;
           }
           seen.add(c.case_id);
         }
@@ -504,44 +522,21 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         lastPollAt: Date.now(),
       });
 
-      const toFetch = new Set();
-      if (st.dispatcher.selectedCaseId) toFetch.add(st.dispatcher.selectedCaseId);
-      for (const c of cases.slice(0, 6)) {
-        if (!st.dispatcher.caseDetails[c.case_id] || c.case_id === st.dispatcher.selectedCaseId) {
-          toFetch.add(c.case_id);
-        }
-      }
-
-      for (const cid of toFetch) {
-        if (destroyed) return;
-        const previous = st.dispatcher.caseDetails[cid];
-        try {
-          const det = await api.getCase(cid, session.token);
-          if (destroyed || getState().sessions.dispatcher !== session) return;
-          if (st.dispatcher.caseDetails[cid] !== previous ||
-              JSON.stringify(det.data) === JSON.stringify(previous)) continue;
-          setCaseDetail(det.data);
-          queueChanged = true;
-          if (st.dispatcher.selectedCaseId === cid) selectedChanged = true;
-        } catch (err) {
-          if (err.status === 401) throw err;
-        }
-      }
-
-      if (!getState().dispatcher.selectedCaseId && cases.length && !userClosedCase) {
+      if (queueChanged) renderQueue();
+      const selected = getState().dispatcher.selectedCaseId;
+      if (!selected && cases.length && !userClosedCase) {
         const sorted = sortCasesByUrgency(cases, getState().dispatcher.caseDetails);
-        await selectCase(sorted[0].case_id, { runLocating: true });
-      } else {
-        if (queueChanged) renderQueue();
-        if (selectedChanged) {
-          renderAnalysis();
-          renderSelectedCaseOnMap();
-          bindVoiceToSelectedCase();
-        }
-        if (newlyArrived && !getState().dispatcher.selectedCaseId && !userClosedCase) {
-          const det = getState().dispatcher.caseDetails[newlyArrived.case_id];
-          if (det) triggerLocatingForCase(det, { variant: "brief" });
-        }
+        void selectCase(sorted[0].case_id);
+      } else if (selected && !caseRequest) {
+        const previous = st.dispatcher.caseDetails[selected];
+        const { data: detail } = await api.getCase(selected, session.token, { retries: 0 });
+        if (destroyed || getState().sessions.dispatcher !== session || getState().dispatcher.selectedCaseId !== selected ||
+            caseRequest || st.dispatcher.caseDetails[selected] !== previous ||
+            JSON.stringify(detail) === JSON.stringify(previous)) return;
+        setCaseDetail(detail);
+        renderAnalysis();
+        renderSelectedCaseOnMap();
+        bindVoiceToSelectedCase();
       }
     } catch (err) {
       handleApiError(err);
@@ -688,7 +683,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       userClosedCase = false;
       if (getState().health.mode === "fixture") {
         try {
-          const { data } = await api.signIn({ role: "dispatcher", id: nextDesk, passcode: "fixture" });
+          const { data } = await api.signIn({ role: "dispatcher", id: nextDesk, passcode: "imdad" });
           setSession("dispatcher", data);
           patchDispatcher({ cases: [], caseDetails: {}, selectedCaseId: null, selectedUnitId: null, conflict: null, seenCaseIds: new Set(), newCaseIds: new Set() });
           if (mapEngine) mapEngine.flyToDesk(nextDesk);
@@ -815,11 +810,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         const cv = getSelectedCase();
         if (cv && entry) triggerLocatingForCase(cv, { force: true, phraseOverride: entry.name });
       },
-      onFinalTurn: async (turn) => {
-        await pollOnce();
-        const cv = getSelectedCase();
-        if (cv && turn?.text) triggerLocatingForCase(cv, { force: true, phraseOverride: turn.text });
-      },
+      onFinalTurn: () => { void pollOnce(); },
       onSimulateCallerTurn: async () => {
         const st = getState();
         const caseId = st.dispatcher.selectedCaseId;
@@ -838,7 +829,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     // Queue pane
     queuePane = createQueuePane({
       onSelectCase: (cid) => {
-        selectCase(cid, { runLocating: true });
+        selectCase(cid);
         if (window.innerWidth <= 767 && setMobileTabFn) setMobileTabFn("case");
       },
       onToggleCollapse: () => {
@@ -874,6 +865,11 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       onZoomIn: () => mapEngine && mapEngine.zoomIn(),
       onZoomOut: () => mapEngine && mapEngine.zoomOut(),
       onFitBounds: () => mapEngine && mapEngine.fitIncidentAndUnit(),
+      onReturnArea: () => {
+        locatingCtrl.cancel();
+        mapChrome?.renderLocatingFrame(null);
+        mapEngine?.returnToArea();
+      },
       onSkipLocating: () => locatingCtrl.skip(),
     });
 
@@ -1136,9 +1132,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     if (destroyed) return;
     if (topic === "prefs" && voiceStrip) {
       voiceStrip.refreshPrefs();
-      if (getState().reducedMotion) {
+        if (getState().reducedMotion) {
         mapEngine?.stopMotion?.();
-        queuePane?.stopMotion();
         if (locatingCtrl.isActive()) locatingCtrl.skip();
       }
     }

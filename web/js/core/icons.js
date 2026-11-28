@@ -1,5 +1,5 @@
 /**
- * Original inline SVG pictograms for Nida-Grid.
+ * Original inline SVG pictograms for Imdad.
  * Restraint principle: text-first UI; square cross/node emblem in topbar;
  * minimal uniform-stroke hairline SVG glyphs only where genuinely needed.
  */
@@ -101,7 +101,7 @@ const ICON_DEFS = {
 };
 
 /**
- * Exact original Nida-Grid square cross/node emblem (26x26).
+ * Exact original Imdad square cross/node emblem (26x26).
  */
 export function logoMark({ size = 26 } = {}) {
   const svg = document.createElementNS(SVG_NS, "svg");

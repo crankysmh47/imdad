@@ -10,6 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--base", default="http://127.0.0.1:8016")
 parser.add_argument("--api", default=None)
+parser.add_argument("--while-recording", action="store_true")
 args = parser.parse_args()
 base = args.base.rstrip("/")
 api = (args.api or base).rstrip("/") + "/api/v1"
@@ -26,34 +27,49 @@ with sync_playwright() as playwright:
     caller = handset.new_page()
     caller.on("pageerror", lambda error: errors.append(str(error)))
     caller.goto(base + "/#caller")
+    return_area = "Return to Islamabad and Rawalpindi"
+    expect(caller.get_by_role("button", name=return_area)).to_be_visible()
     caller.get_by_role("button", name="My location", exact=True).click()
     caller.get_by_role("button", name="Use my location as scene").click()
+    caller.get_by_role("button", name=return_area).click()
     caller.get_by_label("Add scene photos (optional)").set_input_files({
         "name": "scene.png", "mimeType": "image/png",
         "buffer": base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jUioAAAAASUVORK5CYII="),
     })
+    if args.while_recording:
+        caller.get_by_role("button", name="Record voice report", exact=True).click()
+        expect(caller.get_by_role("button", name="Stop and send", exact=True)).to_be_visible()
+        caller.wait_for_timeout(650)
     caller.get_by_role("button", name="Call a dispatcher", exact=True).click()
     expect(caller.get_by_text("Waiting for the desk to answer.", exact=False)).to_be_visible(timeout=20000)
-    session = caller.evaluate("JSON.parse(sessionStorage.getItem('ng_session_caller'))")
+    session = caller.evaluate("JSON.parse(sessionStorage.getItem('imdad_session_caller'))")
     case_path = api + "/cases/" + session["case_id"]
 
     staff_context = browser.new_context(permissions=["microphone"])
     login = staff_context.request.post(api + "/session", data={
         "role": "dispatcher", "id": "rawalpindi",
-        "passcode": os.environ.get("NIDA_TEST_PASSCODE", "fixture"),
+        "passcode": os.environ.get("IMDAD_TEST_PASSCODE", "imdad"),
     })
     assert login.ok, login.status
     staff = login.json()
     staff_headers = {"Authorization": "Bearer " + staff["token"]}
     desk = staff_context.new_page()
     desk.on("pageerror", lambda error: errors.append(str(error)))
-    desk.add_init_script("sessionStorage.setItem('ng_session_dispatcher', " + json.dumps(json.dumps(staff)) + ")")
+    desk.add_init_script("sessionStorage.setItem('imdad_session_dispatcher', " + json.dumps(json.dumps(staff)) + ")")
     desk.goto(base + "/#dispatcher")
     row = desk.locator("tr[data-case-id=" + json.dumps(session["case_id"]) + "]")
     expect(row).to_contain_text("Call waiting", timeout=20000)
     row.click()
     desk.get_by_role("button", name="Answer call", exact=True).click()
     expect(caller.get_by_role("button", name="Hold to speak Urdu")).to_be_enabled(timeout=20000)
+    desk.get_by_role("button", name=return_area).click()
+    expect(caller.get_by_role("button", name="Hold to speak Urdu")).to_be_enabled()
+    if args.while_recording:
+        desk.get_by_role("button", name="Play caller recording", exact=True).click(timeout=20000)
+        desk.wait_for_function("""() => {
+            const player = document.querySelector(".voice-controls audio");
+            return player?.duration > 0 && player.currentTime > 0 && !player.error;
+        }""")
     desk.get_by_label("Incident type", exact=True).select_option("medical")
     desk.get_by_label("Address or landmark").fill("Faizabad underpass")
     desk.get_by_label("Best entrance or approach").fill("East service road")
@@ -72,7 +88,7 @@ with sync_playwright() as playwright:
     assert not errors, errors
 
     urdu = handset.new_page()
-    urdu.add_init_script("localStorage.setItem('ng_lang', 'ur')")
+    urdu.add_init_script("localStorage.setItem('imdad_lang', 'ur')")
     urdu.goto(base + "/#caller")
     expect(urdu.locator("html")).to_have_attribute("lang", "ur")
     expect(urdu.locator(".urdu-intake-layout")).to_be_visible()

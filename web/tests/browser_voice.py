@@ -39,8 +39,8 @@ with sync_playwright() as playwright:
     caller.wait_for_timeout(400)
     stop.click()
     caller.get_by_role("button", name="View report status").click(timeout=20000)
-    caller.wait_for_function("sessionStorage.getItem('ng_session_caller')")
-    case_id = caller.evaluate("JSON.parse(sessionStorage.getItem('ng_session_caller')).case_id")
+    caller.wait_for_function("sessionStorage.getItem('imdad_session_caller')")
+    case_id = caller.evaluate("JSON.parse(sessionStorage.getItem('imdad_session_caller')).case_id")
     other_tab = context.new_page()
     other_tab.goto(f"{base}/#caller")
     expect(other_tab.get_by_role("heading", name="Report an incident")).to_be_visible()
@@ -49,7 +49,7 @@ with sync_playwright() as playwright:
     expect(caller.get_by_text("Waiting for a demo dispatcher to join.")).to_be_visible()
     login = context.request.post(
         f"{base}/api/v1/session",
-        data={"role": "dispatcher", "id": "rawalpindi", "passcode": os.getenv("NIDA_TEST_PASSCODE", "fixture")},
+        data={"role": "dispatcher", "id": "rawalpindi", "passcode": os.getenv("IMDAD_TEST_PASSCODE", "imdad")},
     )
     staff = login.json()
     token = staff["token"]
@@ -67,11 +67,14 @@ with sync_playwright() as playwright:
           return worklet.apply(this, args);
         };
     """)
-    desk.add_init_script("sessionStorage.setItem('ng_session_dispatcher', " + json.dumps(json.dumps(staff)) + ")")
+    desk.add_init_script("sessionStorage.setItem('imdad_session_dispatcher', " + json.dumps(json.dumps(staff)) + ")")
     desk.goto(f"{base}/#dispatcher")
     desk.locator("tr[data-case-id=" + json.dumps(case_id) + "]").click()
     desk.get_by_role("button", name="Play caller recording", exact=True).click()
-    expect(desk.locator("audio.case-attachment").first).to_have_attribute("src", re.compile(r"^data:audio/wav;"))
+    desk.wait_for_function("""() => {
+        const player = document.querySelector(".voice-controls audio");
+        return player?.duration > 0 && player.currentTime > 0 && !player.error;
+    }""")
     desk.locator('details[data-panel="media"] summary').click()
     photo = desk.get_by_role("button", name=re.compile(r"^View scene photo"))
     photo.click()

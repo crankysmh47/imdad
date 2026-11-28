@@ -9,6 +9,7 @@ import os
 import threading
 import time
 import wave
+from hashlib import sha256
 from urllib.request import Request, urlopen
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
@@ -16,10 +17,58 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from backend.assess import assess_turns
 from backend.groq_io import open_inference
 from backend.config import PROVIDER_USER_AGENT, resolve_asr_mode
-from backend.db import append_event, add_turn_tx, db_conn, identity_from_token, pick_case_row
+from backend.db import append_event, add_turn_tx, db_conn, identity_from_token, immediate_tx, pick_case_row
+from backend.media import MAX_VOICE_BYTES
 
 TALKING_DISPATCHERS: set[str] = set()
 PEERS: dict[tuple[str, str], WebSocket] = {}
+
+
+async def relay_voice(peer: WebSocket | None, data: bytes | dict):
+    if peer is None:
+        return
+    try:
+        if isinstance(data, bytes):
+            await peer.send_bytes(data)
+        else:
+            await peer.send_json(data)
+    except (OSError, RuntimeError, WebSocketDisconnect):
+        # The other tab may navigate away between reading the peer and sending.
+        pass
+
+
+def store_voice_note(case_id: str, recording_id: str | None, pcm: bytes) -> tuple[str, bool]:
+    if not pcm:
+        raise ValueError("The recording is empty. Record again or write a report.")
+    key = "clip-" + sha256(recording_id.encode() if recording_id else pcm).hexdigest()[:32]
+    with db_conn() as conn, immediate_tx(conn):
+        case = conn.execute("SELECT status FROM cases WHERE case_id = ?", (case_id,)).fetchone()
+        if not case or case["status"] in ("closed", "referred"):
+            raise ValueError("This report is closed.")
+        if conn.execute("SELECT 1 FROM case_media WHERE case_id = ? AND kind = 'voice' AND media_id = ?",
+                        (case_id, key)).fetchone():
+            return key, False
+        count = conn.execute("SELECT COUNT(*) FROM case_media WHERE case_id = ? AND kind = 'voice'",
+                             (case_id,)).fetchone()[0]
+        if count >= 8:
+            raise ValueError("The case already has eight recordings. Send a written update.")
+        conn.execute("INSERT INTO case_media VALUES (?, 'voice', ?, ?)", (case_id, key, _pcm16_to_wav_bytes(pcm)))
+        append_event(conn, case_id, "voice_recorded", "caller", {"recording_id": key})
+    return key, True
+
+
+def transcribe_voice_note(case_id: str, recording_id: str, pcm: bytes) -> None:
+    with db_conn() as conn:
+        prior_count = conn.execute("SELECT COUNT(*) FROM turns WHERE case_id = ?", (case_id,)).fetchone()[0]
+    try:
+        transcript = transcribe_pcm_16k(pcm, prior_count, False)
+    except (OSError, ValueError):
+        return
+    if transcript:
+        with db_conn() as conn:
+            add_turn_tx(conn, case_id, "caller", "voice", transcript, start_ms=0, end_ms=len(pcm) // 32,
+                        assess_fn=assess_turns, recorded_note=True, recording_id=recording_id)
+
 
 STUB_CRASH = "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔"
 STUB_FIRE = "اب گاڑی میں آگ لگ گئی ہے۔"
@@ -95,7 +144,7 @@ def warmup_asr() -> bool:
 
 def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial: bool = False) -> str:
     """Transcribe 16 kHz 16-bit LE mono PCM using the configured Urdu ASR provider."""
-    if not pcm_bytes or (os.getenv("NIDA_ASR_STUB_SCRIPTED") != "1" and not any(pcm_bytes)):
+    if not pcm_bytes or (os.getenv("IMDAD_ASR_STUB_SCRIPTED") != "1" and not any(pcm_bytes)):
         return ""
     provider, base_url, model_name, api_key = resolve_asr_mode()
 
@@ -160,7 +209,7 @@ def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial
             )
             return " ".join(s.text.strip() for s in segs).strip()
 
-    if os.getenv("NIDA_ASR_STUB_SCRIPTED") == "1":
+    if os.getenv("IMDAD_ASR_STUB_SCRIPTED") == "1":
         return STUB_CRASH if prior_turn_count == 0 else STUB_FIRE
     return ""
 
@@ -177,7 +226,7 @@ async def handle_voice(ws: WebSocket) -> None:
     connection: tuple[str, str] | None = None
     partial_task: asyncio.Task | None = None
     try:
-        join = await ws.receive_json()
+        join = await asyncio.wait_for(ws.receive_json(), timeout=12)
         if not isinstance(join, dict) or join.get("type") != "join":
             raise HTTPException(422, "Join the case before speaking.")
         token = join.get("token")
@@ -190,12 +239,21 @@ async def handle_voice(ws: WebSocket) -> None:
             case = pick_case_row(conn, case_id, actor)
             role = actor["role"]
             connection = (case["case_id"], role)
-            if connection in PEERS:
+            previous = PEERS.get(connection)
+            if previous is not None and previous.state.voice_token != token:
                 raise HTTPException(409, "This voice role is connected in another tab.")
+            ws.state.voice_token = token
             PEERS[connection] = ws
             if role == "caller":
                 conn.execute("UPDATE cases SET reconnect_requested = 0 WHERE case_id = ?", (case["case_id"],))
 
+        if previous is not None:
+            if role == "dispatcher":
+                TALKING_DISPATCHERS.discard(case_id)
+            try:
+                await previous.close(code=1008)
+            except (OSError, RuntimeError, WebSocketDisconnect):
+                pass
         await ws.send_json({"type": "ready"})
         other = "dispatcher" if role == "caller" else "caller"
         call_start_ms = int(time.monotonic() * 1000)
@@ -214,7 +272,7 @@ async def handle_voice(ws: WebSocket) -> None:
             peer_sock = PEERS.get((case_id, other))
             if active and text and text != last_partial_text and peer_sock is not None:
                 last_partial_text = text
-                await peer_sock.send_json({"type": "partial", "text": text})
+                await relay_voice(peer_sock, {"type": "partial", "text": text})
 
         while True:
             message = await ws.receive()
@@ -225,10 +283,9 @@ async def handle_voice(ws: WebSocket) -> None:
             chunk = message.get("bytes")
             if chunk is not None:
                 if active and len(chunk) % 2 == 0:
-                    if len(pcm_buffer) + len(chunk) <= 1_920_000:
+                    if len(pcm_buffer) + len(chunk) <= MAX_VOICE_BYTES:
                         pcm_buffer.extend(chunk)
-                    if peer is not None:
-                        await peer.send_bytes(chunk)
+                    await relay_voice(peer, chunk)
                     if (
                         role == "caller"
                         and len(pcm_buffer) - last_partial_bytes >= 56000
@@ -246,15 +303,20 @@ async def handle_voice(ws: WebSocket) -> None:
             control = json.loads(raw_text)
             cmd = control.get("type")
             if role == "dispatcher" and cmd in ("join_conversation", "leave_conversation"):
-                if cmd == "join_conversation":
-                    TALKING_DISPATCHERS.add(case_id)
-                    with db_conn() as conn:
-                        append_event(conn, case_id, "call_answered", "dispatcher")
+                joined = cmd == "join_conversation"
+                if joined:
+                    if case_id not in TALKING_DISPATCHERS:
+                        with db_conn() as conn:
+                            append_event(conn, case_id, "call_answered", "dispatcher")
+                        TALKING_DISPATCHERS.add(case_id)
                 else:
                     TALKING_DISPATCHERS.discard(case_id)
                     active = False
                     pcm_buffer.clear()
+                await ws.send_json({"type": "conversation", "joined": joined})
             elif cmd == "turn_start":
+                if role == "dispatcher" and case_id not in TALKING_DISPATCHERS:
+                    continue
                 active = True
                 pcm_buffer.clear()
                 last_partial_bytes = 0
@@ -274,63 +336,57 @@ async def handle_voice(ws: WebSocket) -> None:
                     recording_id = control.get("recording_id")
                     if not isinstance(recording_id, str) or len(recording_id) > 64:
                         recording_id = None
+                    audio = bytes(pcm_buffer)
                     if receipt:
+                        try:
+                            recording_id, new_clip = await asyncio.to_thread(store_voice_note, case_id, recording_id, audio)
+                        except ValueError as error:
+                            pcm_buffer.clear()
+                            await ws.send_json({"type": "error", "detail": str(error)})
+                            continue
+                        if not new_clip:
+                            pcm_buffer.clear()
+                            await ws.send_json({"type": "turn_saved"})
+                            continue
                         await ws.send_json({"type": "turn_received"})
                     with db_conn() as conn:
-                        saved = receipt and conn.execute(
-                            """SELECT 1 FROM events WHERE case_id = ? AND type = 'final_turn'
-                            AND json_extract(detail_json, '$.recorded_note') = 1
-                            AND json_extract(detail_json, '$.recording_id') IS ? LIMIT 1""",
-                            (case_id, recording_id),
-                        ).fetchone()
                         prior_count = int(
                             conn.execute(
                                 "SELECT COUNT(*) FROM turns WHERE case_id = ?",
                                 (case_id,),
                             ).fetchone()[0]
                         )
-                        stored_clips = conn.execute(
-                            "SELECT COUNT(*) FROM case_media WHERE case_id = ? AND kind = 'voice'",
-                            (case_id,),
-                        ).fetchone()[0] if receipt else 0
-                    if saved:
-                        pcm_buffer.clear()
-                        await ws.send_json({"type": "turn_saved"})
-                        continue
-                    if stored_clips >= 8:
-                        pcm_buffer.clear()
-                        await ws.send_json({"type": "error", "detail": "The case already has eight recordings. Send a written update."})
-                        continue
                     try:
                         transcript = await asyncio.to_thread(
-                            transcribe_pcm_16k, bytes(pcm_buffer), prior_count, False
+                            transcribe_pcm_16k, audio, prior_count, False
                         )
                     except (OSError, ValueError):
                         pcm_buffer.clear()
-                        await ws.send_json({
-                            "type": "error",
-                            "detail": "Transcription is unavailable. Rejoin voice to retry or send a typed report.",
-                        })
+                        if receipt:
+                            await ws.send_json({"type": "turn_saved"})
+                        else:
+                            await ws.send_json({
+                                "type": "error",
+                                "detail": "Transcription is unavailable. Rejoin voice to retry or send a typed report.",
+                            })
                         continue
                     if transcript:
                         def persist():
                             with db_conn() as conn:
                                 return add_turn_tx(conn, case_id, "caller", "voice", transcript,
                                     start_ms=turn_start_ms, end_ms=turn_end_ms, assess_fn=assess_turns,
-                                    recorded_note=receipt, recording_id=recording_id,
-                                    audio=_pcm16_to_wav_bytes(bytes(pcm_buffer)) if receipt else None)
+                                    recorded_note=receipt, recording_id=recording_id)
                         turn = await asyncio.to_thread(persist)
                         peer = PEERS.get((case_id, other))
                         if receipt:
                             await ws.send_json({"type": "turn_saved"})
-                        if not last_partial_text and peer is not None:
-                            await peer.send_json({"type": "partial", "text": transcript[:24]})
-                        if peer is not None:
-                            await peer.send_json({"type": "final", "turn": turn})
+                        if not last_partial_text:
+                            await relay_voice(peer, {"type": "partial", "text": transcript[:24]})
+                        await relay_voice(peer, {"type": "final", "turn": turn})
                     elif receipt:
-                        await ws.send_json({"type": "error", "detail": "No speech was recognized. Record again or write a report."})
+                        await ws.send_json({"type": "turn_saved"})
                 pcm_buffer.clear()
-    except (WebSocketDisconnect, RuntimeError):
+    except (OSError, TimeoutError, WebSocketDisconnect, RuntimeError):
         pass
     except (HTTPException, TypeError, ValueError, AttributeError) as error:
         await ws.send_json({"type": "error", "detail": getattr(error, "detail", "Invalid voice message.")})

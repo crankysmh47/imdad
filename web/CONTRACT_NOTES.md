@@ -1,4 +1,4 @@
-# Nida-Grid Frontend Contract Notes
+# Imdad Frontend Contract Notes
 
 These notes describe client behavior and the additive voice receipt and location interfaces.
 

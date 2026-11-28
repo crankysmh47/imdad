@@ -1,4 +1,4 @@
-"""Live Nida-Grid backend API implementing contracts/v1.md plus R17/R18 follow-ons."""
+"""Live Imdad backend API implementing contracts/v1.md plus R17/R18 follow-ons."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ import threading
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, WebSocket
+from starlette.concurrency import run_in_threadpool
 
 from backend.assess import assess_turns, warmup_llm
 from backend.config import load_env_once
@@ -20,6 +21,7 @@ from backend.db import (
     actor_for_request,
     add_turn_tx,
     append_event,
+    assess_first_turn,
     check_idempotency,
     db_conn,
     format_assignment,
@@ -36,11 +38,11 @@ from backend.db import (
     save_assessment,
     stamp,
 )
-from backend.media import MAX_PHOTOS, encode_media, scene_photo
+from backend.media import MAX_PHOTOS, encode_media, read_voice_note, scene_photo
 from backend.readback import apply_readbacks, make_readback, readbacks, synthesize
 from backend.routing import fetch_route, rank_candidates
 from backend.simulations import incoming_call, sample_catalog, send_assignment, whatsapp_tracking
-from backend.voice import PEERS, TALKING_DISPATCHERS, handle_voice, warmup_asr
+from backend.voice import PEERS, TALKING_DISPATCHERS, handle_voice, store_voice_note, transcribe_voice_note, warmup_asr
 from location_support import LivePositions
 
 router = APIRouter(prefix="/api/v1")
@@ -161,10 +163,11 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
         AND type IN ('set_pin', 'scene_suggested') ORDER BY id DESC LIMIT 1""",
         (case_id if role == "dispatcher" else shared_case_id,),
     ).fetchone()
-    spoken_scene = (
-        json.loads(scene_event["detail_json"])["name"]
+    location_suggestion = (
+        json.loads(scene_event["detail_json"])
         if scene_event and scene_event["type"] == "scene_suggested" else None
     )
+    spoken_scene = location_suggestion.get("name") if location_suggestion else None
     caller_gps = (
         positions.read(("caller", case_id))
         if role != "tracking" and shared_row["status"] not in ("closed", "referred")
@@ -210,6 +213,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             "witness_pin": witness_pin,
             "caller_gps": caller_gps,
             "spoken_scene": spoken_scene,
+            "location_suggestion": location_suggestion,
             "reconnect_requested": bool(case_row["reconnect_requested"]),
             "linked_to": linked_primary,
             "linked_cases": linked_children,
@@ -240,6 +244,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
         ],
     }
     if role == "caller":
+        view["location_suggestion"] = location_suggestion
         wa_row = conn.execute("SELECT * FROM whatsapp_previews WHERE case_id = ?", (shared_case_id,)).fetchone()
         wa_preview = None
         if wa_row:
@@ -298,7 +303,7 @@ def share_crew_location(assignment_id: str, data: dict, request: Request):
 @router.on_event("startup")
 def _startup_warmup() -> None:
     load_env_once()
-    if os.getenv("NIDA_WARMUP_ON_STARTUP") == "1":
+    if os.getenv("IMDAD_WARMUP_ON_STARTUP") == "1":
         threading.Thread(target=lambda: (warmup_asr(), warmup_llm()), daemon=True).start()
 
 
@@ -406,8 +411,13 @@ def sign_in(data: dict):
     return {"role": role, "desk": desk, "unit_id": unit_id, "token": token}
 
 
+def _assess_report(case_id):
+    with db_conn() as conn:
+        assess_first_turn(conn, case_id, assess_turns)
+
+
 @router.post("/cases")
-def create_case(data: dict):
+def create_case(data: dict, background: BackgroundTasks):
     desk = _require_text(data.get("desk"))
     if desk not in DESKS:
         raise HTTPException(422, "Choose rawalpindi or islamabad.")
@@ -417,6 +427,7 @@ def create_case(data: dict):
     if report is not None:
         report = _require_text(report)
 
+    requested_call = data.get("request_call") is True
     case_id = new_case_id()
     ts = stamp()
     call_sim = incoming_call(case_id)
@@ -440,12 +451,14 @@ def create_case(data: dict):
                 ),
             )
             append_event(conn, case_id, "received", "caller", {"call_receipt_id": call_sim["call_receipt_id"]}, at=ts)
-            if data.get("request_call") is True:
+            if requested_call:
                 append_event(conn, case_id, "request_call", "caller")
             caller_token, _ = issue_session(conn, "caller", case_id=case_id)
 
         if report is not None:
-            add_turn_tx(conn, case_id, "caller", "text", report, assess_fn=assess_turns)
+            add_turn_tx(conn, case_id, "caller", "text", report, assess_fn=None if requested_call else assess_turns)
+            if requested_call:
+                background.add_task(_assess_report, case_id)
 
     return {"case_id": case_id, "caller_token": caller_token}
 
@@ -455,11 +468,24 @@ def list_cases(request: Request):
     with db_conn() as conn:
         actor = actor_for_request(conn, request, "dispatcher")
         rows = conn.execute(
-            f"""SELECT case_id, desk, status, created_at, CASE WHEN status NOT IN ('closed','referred')
-            THEN {CALL_REQUEST_SQL} ELSE 0 END AS call_waiting FROM cases WHERE desk = ? ORDER BY created_at DESC""",
+            f"""SELECT cases.case_id, desk, status, created_at, assessment, category,
+            CASE WHEN status NOT IN ('closed','referred') THEN {CALL_REQUEST_SQL} ELSE 0 END AS call_waiting
+            FROM (
+                SELECT cases.*,
+                    (SELECT payload_json FROM assessments WHERE case_id = cases.case_id
+                     ORDER BY revision DESC LIMIT 1) AS assessment,
+                    (SELECT json_extract(detail_json, '$.category') FROM events
+                     WHERE case_id = cases.case_id AND type = 'operator_details' ORDER BY id DESC LIMIT 1) AS category
+                FROM cases WHERE desk = ?
+            ) AS cases ORDER BY created_at DESC""",
             (actor["desk"],),
         ).fetchall()
-        return {"cases": [dict(r) for r in rows]}
+        summaries = []
+        for row in rows:
+            summary = dict(row)
+            assessment = json.loads(summary.pop("assessment") or "{}")
+            summaries.append({**summary, "urgency": assessment.get("urgency"), "tags": assessment.get("tags", [])})
+        return {"cases": summaries}
 
 
 @router.get("/cases/{case_id}")
@@ -751,6 +777,25 @@ def case_media(conn, case_id):
     )]
 
 
+@router.post("/cases/{case_id}/voice-notes/{recording_id}")
+async def upload_voice_note(case_id: str, recording_id: str, request: Request, background: BackgroundTasks):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", recording_id):
+        raise HTTPException(422, "Invalid recording ID.")
+    with db_conn() as conn:
+        actor = actor_for_request(conn, request, "caller")
+        case = pick_case_row(conn, case_id, actor)
+        if case["status"] in ("closed", "referred"):
+            raise HTTPException(409, "This report is closed.")
+    pcm = await read_voice_note(request)
+    try:
+        clip, created = await run_in_threadpool(store_voice_note, case_id, recording_id, pcm)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    if created:
+        background.add_task(transcribe_voice_note, case_id, clip, pcm)
+    return {"id": clip}
+
+
 @router.post("/cases/{case_id}/photos")
 def add_photo(case_id: str, data: dict, request: Request):
     with db_conn() as conn:
@@ -771,7 +816,7 @@ def add_photo(case_id: str, data: dict, request: Request):
 
 
 @router.get("/cases/{case_id}/media/{kind}/{media_id}")
-def get_case_media(case_id: str, kind: str, media_id: str, request: Request):
+def get_case_media(case_id: str, kind: str, media_id: str, request: Request, raw: bool = False):
     with db_conn() as conn:
         actor = actor_for_request(conn, request, "caller", "dispatcher")
         pick_case_row(conn, case_id, actor)
@@ -779,7 +824,8 @@ def get_case_media(case_id: str, kind: str, media_id: str, request: Request):
                            (case_id, kind, media_id)).fetchone()
         if not row:
             raise HTTPException(404, "Attachment unavailable.")
-        return encode_media(row["content"], "audio/wav" if kind == "voice" else "image/jpeg")
+        mime = "audio/wav" if kind == "voice" else "image/jpeg"
+        return Response(row["content"], media_type=mime) if raw else encode_media(row["content"], mime)
 
 
 @router.post("/cases/{case_id}/transfer")

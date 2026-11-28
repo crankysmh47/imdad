@@ -1,4 +1,4 @@
-"""SQLite persistence, WAL transactions, and scoped sessions for Nida-Grid."""
+"""SQLite persistence, WAL transactions, and scoped sessions for Imdad."""
 
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from uuid import uuid4
 from fastapi import HTTPException, Request
 
 from backend.config import load_env_once
-from location_support import spoken_location
+from location_support import location_suggestion
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "nida_grid.sqlite3"
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "imdad.sqlite3"
 DESKS = {"rawalpindi", "islamabad"}
 
 SEED_UNITS = [
@@ -185,8 +185,10 @@ _INITIALIZED_PATHS: set[Path] = set()
 
 def get_db_path(db_path: str | Path | None = None) -> Path:
     load_env_once()
-    raw = db_path if db_path is not None else os.getenv("NIDA_DB_PATH")
-    return Path(raw).resolve() if raw else DEFAULT_DB_PATH
+    raw = db_path if db_path is not None else os.getenv("IMDAD_DB_PATH")
+    current = Path(raw).resolve() if raw else DEFAULT_DB_PATH
+    legacy = current.with_name("nida_grid.sqlite3")
+    return legacy if current.name == "imdad.sqlite3" and legacy.is_file() and not current.exists() else current
 
 
 def now_utc() -> datetime:
@@ -203,16 +205,16 @@ def hash_token(token: str) -> str:
 
 def get_passcode() -> str:
     load_env_once()
-    return os.getenv("NIDA_PASSCODE", "nida-demo")
+    return os.getenv("IMDAD_PASSCODE", "imdad")
 
 
 def get_session_ttl_seconds() -> int:
     load_env_once()
-    return int(os.getenv("NIDA_SESSION_TTL_SECONDS", "7200"))
+    return int(os.getenv("IMDAD_SESSION_TTL_SECONDS", "7200"))
 
 
 def get_dispatchers() -> dict[str, str]:
-    raw = os.getenv("NIDA_DISPATCHERS_JSON")
+    raw = os.getenv("IMDAD_DISPATCHERS_JSON")
     if not raw:
         return DEFAULT_DISPATCHERS
     parsed = json.loads(raw)
@@ -390,7 +392,6 @@ def add_turn_tx(
     assess_fn=None,
     recorded_note: bool = False,
     recording_id: str | None = None,
-    audio: bytes | None = None,
     transaction: bool = True,
 ) -> dict:
     """Append a final turn atomically and run one auto-assessment on the first final caller turn."""
@@ -408,31 +409,37 @@ def add_turn_tx(
             detail["recorded_note"] = True
             if recording_id:
                 detail["recording_id"] = recording_id
-        if audio:
-            conn.execute("INSERT INTO case_media VALUES (?, 'voice', ?, ?)", (case_id, str(seq), audio))
         append_event(conn, case_id, "final_turn", role, detail, at=now_ts)
 
-        if role == "caller" and source == "voice":
-            location = spoken_location(text)
-            if location:
-                name, point = location
-                changed = conn.execute(
-                    """UPDATE cases SET pin_lon = ?, pin_lat = ?
-                    WHERE case_id = ? AND pin_lon IS NULL AND linked_to IS NULL
-                    AND status IN ('received', 'under_review')""",
-                    (*point, case_id),
-                ).rowcount
-                if changed:
-                    append_event(conn, case_id, "scene_suggested", "system", {"name": name})
+        if role == "caller" and source in ("voice", "text"):
+            case = conn.execute("SELECT desk, pin_lon, pin_confirmed, status, linked_to FROM cases WHERE case_id = ?",
+                                (case_id,)).fetchone()
+            if case and not case["pin_confirmed"] and case["linked_to"] is None and case["status"] in ("received", "under_review"):
+                prior = conn.execute(
+                    """SELECT type FROM events WHERE case_id = ? AND type IN ('scene_suggested','set_pin')
+                    ORDER BY id DESC LIMIT 1""", (case_id,),
+                ).fetchone()
+                if case["pin_lon"] is None or prior and prior["type"] == "scene_suggested":
+                    location = location_suggestion(text, case["desk"])
+                    if location:
+                        point = location["point"] or (None, None)
+                        conn.execute("UPDATE cases SET pin_lon = ?, pin_lat = ? WHERE case_id = ?", (*point, case_id))
+                        append_event(conn, case_id, "scene_suggested", "system", location)
 
-        if role == "caller" and assess_fn is not None:
-            has_assessment = conn.execute("SELECT 1 FROM assessments WHERE case_id = ? LIMIT 1", (case_id,)).fetchone()
-            if has_assessment is None:
-                turns = get_turns(conn, case_id)
-                result = assess_fn(turns, 1)
-                if result is not None:
-                    save_assessment(conn, case_id, result)
+    if role == "caller" and assess_fn is not None:
+        assess_first_turn(conn, case_id, assess_fn)
     return turn
+
+
+def assess_first_turn(conn, case_id, assess_fn):
+    if get_latest_assessment(conn, case_id) is not None:
+        return
+    # Inference can take seconds. Do not hold SQLite's write lock while waiting for it.
+    result = assess_fn(get_turns(conn, case_id), 1)
+    if result is not None:
+        with immediate_tx(conn):
+            if get_latest_assessment(conn, case_id) is None:
+                save_assessment(conn, case_id, result)
 
 
 def format_assignment(row: sqlite3.Row, include_private: bool = True) -> dict:
@@ -474,4 +481,4 @@ def recompute_case_status_for_episode(conn: sqlite3.Connection, case_id: str, ep
 
 
 def new_case_id() -> str:
-    return "NG-" + uuid4().hex[:12]
+    return "IMD-" + uuid4().hex[:12]

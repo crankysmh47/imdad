@@ -1,1 +1,1 @@
-"""Live Nida-Grid backend."""
+"""Live Imdad backend."""

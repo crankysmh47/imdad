@@ -40,8 +40,8 @@ def check_groq():
 
 def check_http():
     with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
-        "NIDA_DB_PATH": str(Path(tmp) / "release.db"), "NIDA_LLM_PROVIDER": "stub",
-        "NIDA_ASR_PROVIDER": "stub", "NIDA_OSRM_BASE": "offline", "NIDA_PASSCODE": "release-test",
+        "IMDAD_DB_PATH": str(Path(tmp) / "release.db"), "IMDAD_LLM_PROVIDER": "stub",
+        "IMDAD_ASR_PROVIDER": "stub", "IMDAD_OSRM_BASE": "offline", "IMDAD_PASSCODE": "release-test",
     }), TestClient(create_app(live=True)) as client:
         def call(path, token=None, expect=200, **payload):
             request = client.post if payload else client.get
@@ -99,7 +99,7 @@ def check_http():
 
 
 if __name__ == "__main__":
-    with patch.dict(os.environ, {"NIDA_LLM_PROVIDER": "stub"}):
+    with patch.dict(os.environ, {"IMDAD_LLM_PROVIDER": "stub"}):
         for text, field, expected in [
             ("بس دھواں نظر آ رہا ہے۔ مجھے معلوم نہیں کہ آگ لگی ہے یا نہیں۔", "fire", "unknown"),
             ("ایک آدمی لفٹ میں پھنسا ہوا ہے، کسی کو چوٹ نہیں آئی۔", "injury", "denied"),

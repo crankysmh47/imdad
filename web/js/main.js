@@ -1,5 +1,5 @@
 /**
- * Nida-Grid Frontend Application Entry Point.
+ * Imdad Frontend Application Entry Point.
  * Wires hash routing, API health checks, toast stack, global keyboard shortcuts,
  * and strict view teardown + request abort on navigation.
  */
@@ -34,9 +34,10 @@ let flushingDraft = false;
 let submittedDraft = null;
 
 async function sendOfflineDraft() {
-  const draft = safeJsonGet("ng.outbox", null, "sessionStorage");
+  const draft = safeJsonGet("imdad.outbox", null, "sessionStorage") || safeJsonGet("ng.outbox", null, "sessionStorage");
   if (!draft || flushingDraft || !navigator.onLine) return;
   flushingDraft = true;
+  safeJsonSet("imdad.outbox", null, "sessionStorage");
   safeJsonSet("ng.outbox", null, "sessionStorage");
   try {
     const { data } = await api.createCase(draft);
@@ -44,7 +45,7 @@ async function sendOfflineDraft() {
     submittedDraft = { caseId: data.case_id, desk: draft.desk };
     navigate("caller", { replace: true });
   } catch {
-    safeJsonSet("ng.outbox-unconfirmed", draft, "sessionStorage");
+    safeJsonSet("imdad.outbox-unconfirmed", draft, "sessionStorage");
     pushToast({ message: "Delivery could not be confirmed. Your draft is saved. Check the desk before sending again.", tone: "rust" });
   } finally {
     flushingDraft = false;

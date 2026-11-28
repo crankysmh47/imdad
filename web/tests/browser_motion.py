@@ -18,7 +18,7 @@ api = (args.api or base).rstrip("/") + "/api/v1"
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel="chrome")
     desktop = browser.new_context(viewport={"width": 1440, "height": 900})
-    passcode = os.environ.get("NIDA_TEST_PASSCODE", "fixture")
+    passcode = os.environ.get("IMDAD_TEST_PASSCODE", "imdad")
 
     def req(path, token=None, **data):
         headers = {"Authorization": "Bearer " + token} if token else {}
@@ -29,7 +29,7 @@ with sync_playwright() as playwright:
 
     def open_desk(context, staff):
         page = context.new_page()
-        page.add_init_script("sessionStorage.setItem('ng_session_dispatcher', " + json.dumps(json.dumps(staff)) + ")")
+        page.add_init_script("sessionStorage.setItem('imdad_session_dispatcher', " + json.dumps(json.dumps(staff)) + ")")
         page.add_init_script("""
           window.routeDraws = 0;
           document.addEventListener("animationstart", (event) => {
@@ -72,7 +72,7 @@ with sync_playwright() as playwright:
     expect(desk.locator(".route-trace")).to_have_count(0, timeout=5000)
 
     caller = desktop.new_page()
-    caller.add_init_script("sessionStorage.setItem('ng_session_caller', " +
+    caller.add_init_script("sessionStorage.setItem('imdad_session_caller', " +
                            json.dumps(json.dumps({"case_id": ticket["case_id"], "token": ticket["caller_token"]})) + ")")
     caller.goto(base + "/#caller")
     progress = caller.get_by_role("progressbar", name="Response progress")

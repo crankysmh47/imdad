@@ -1,4 +1,4 @@
-/* Nida-Grid Dispatcher Workbench Stylesheet (Restored Original Light Aesthetic)
+/* Imdad Dispatcher Workbench Stylesheet (Restored Original Light Aesthetic)
  * Page stays on warm off-white #F4F3EA.
  * Deep green #163632 is used ONLY on the passive Caller Audio monitor bar and
  * Incident map header bar, giving generous breathing room and a dominant map canvas.
@@ -87,17 +87,12 @@
 .voice-strip[data-state="call"] .voice-signal-dot,
 .voice-strip[data-state="processing"] .voice-signal-dot {
   background: var(--amber);
-  animation: ng-signal-pulse 1400ms var(--ease-out) infinite;
 }
 
 .voice-strip[data-state="error"] .voice-signal-dot {
   background: #F09B86;
 }
 
-@keyframes ng-signal-pulse {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.38); opacity: 0.55; }
-}
 
 .voice-state-label {
   font-family: var(--font-display);
@@ -193,22 +188,6 @@ html[dir="rtl"] .voice-state-label {
   background: var(--amber);
   margin-inline-start: 4px;
   vertical-align: middle;
-  animation: ng-caret 900ms steps(2) infinite;
-}
-
-@keyframes ng-caret {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-
-.voice-word-reveal {
-  display: inline-block;
-  animation: ng-word-in var(--dur-med) var(--ease-out) both;
-}
-
-@keyframes ng-word-in {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .loc-underline {
@@ -576,7 +555,7 @@ html[dir="rtl"] .disp-queue-head .section-heading {
 }
 
 /* Markers & Callout */
-.ng-marker-btn {
+.imdad-marker-btn {
   width: 44px;
   height: 44px;
   background: transparent;
@@ -589,7 +568,7 @@ html[dir="rtl"] .disp-queue-head .section-heading {
   position: relative;
 }
 
-.ng-pin-core {
+.imdad-pin-core {
   width: 16px;
   height: 16px;
   background: var(--rust-bright);
@@ -599,7 +578,7 @@ html[dir="rtl"] .disp-queue-head .section-heading {
   z-index: 2;
 }
 
-.ng-pin-ripple {
+.imdad-pin-ripple {
   position: absolute;
   width: 16px;
   height: 16px;
@@ -609,7 +588,7 @@ html[dir="rtl"] .disp-queue-head .section-heading {
   pointer-events: none;
 }
 
-.ng-unit-badge {
+.imdad-unit-badge {
   width: 26px;
   height: 26px;
   background: var(--bg-field);
@@ -620,19 +599,19 @@ html[dir="rtl"] .disp-queue-head .section-heading {
   justify-content: center;
 }
 
-.ng-unit-badge.is-busy {
+.imdad-unit-badge.is-busy {
   border-color: var(--neutral);
   color: var(--neutral);
 }
 
-.ng-unit-badge.is-recommended,
-.ng-unit-badge.is-selected {
+.imdad-unit-badge.is-recommended,
+.imdad-unit-badge.is-selected {
   border-color: var(--green-bar);
   background: var(--amber);
   color: var(--amber-ink);
 }
 
-.ng-unit-eta-tag {
+.imdad-unit-eta-tag {
   position: absolute;
   bottom: calc(100% - 6px);
   left: 50%;
@@ -648,13 +627,13 @@ html[dir="rtl"] .disp-queue-head .section-heading {
   pointer-events: none;
 }
 
-.ng-marker-btn:hover .ng-unit-eta-tag,
-.ng-marker-btn:focus-visible .ng-unit-eta-tag,
-.ng-marker-btn.is-active-unit .ng-unit-eta-tag {
+.imdad-marker-btn:hover .imdad-unit-eta-tag,
+.imdad-marker-btn:focus-visible .imdad-unit-eta-tag,
+.imdad-marker-btn.is-active-unit .imdad-unit-eta-tag {
   opacity: 1;
 }
 
-.ng-callout {
+.imdad-callout {
   position: absolute;
   bottom: 40px;
   left: 50%;
@@ -668,28 +647,28 @@ html[dir="rtl"] .disp-queue-head .section-heading {
   color: var(--ink-0);
   pointer-events: auto;
   z-index: 10;
-  animation: ng-callout-in var(--dur-med) var(--ease-out) both;
+  animation: imdad-callout-in var(--dur-med) var(--ease-out) both;
 }
 
-@keyframes ng-callout-in {
+@keyframes imdad-callout-in {
   from { opacity: 0; transform: translate(-50%, 6px); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
-.ng-callout-type {
+.imdad-callout-type {
   font-family: var(--font-display);
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--rust);
 }
 
-.ng-callout-place {
+.imdad-callout-place {
   font-size: 0.78rem;
   font-weight: 600;
   margin-top: 2px;
 }
 
-.ng-callout-meta {
+.imdad-callout-meta {
   display: flex;
   justify-content: space-between;
   gap: 8px;
