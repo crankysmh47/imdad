@@ -55,8 +55,9 @@ export function mountLegalView(container, route) {
     } else if (route === "privacy") {
       panel.append(
         el("p", {}, "Nida-Grid is a demonstration and training prototype. Do not enter real personal phone numbers, medical records, or real-life emergency reports."),
-        el("p", {}, "Microphone audio is streamed only while push-to-talk is actively held on an open case session, and all microphone tracks are stopped immediately on release, tab hide, or navigation. Session tokens, language choice, reduced-motion preference, and pane widths are stored locally in your browser."),
-        el("p", {}, "Scoped tracking links expose only public case status, scene pin, and assigned unit progress. Transcripts, internal audit events, and witness coordinates are omitted from tracking links by the server.")
+        el("p", {}, "In-app calls stream audio while you hold to speak. Voice reports are recorded in your browser for preview and sent when you submit them. Your language, motion, and view preferences are stored in this browser."),
+        el("p", {}, "Live device location is optional. The assigned desk can see the caller and crew positions while they are shared, and the original caller can see the assigned crew. The last position expires after updates stop."),
+        el("p", {}, "Scoped tracking links show case status, the scene pin, and assigned unit progress. The server omits transcripts, audit events, and live GPS coordinates from those links.")
       );
     } else {
       panel.append(

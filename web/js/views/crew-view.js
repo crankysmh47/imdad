@@ -23,6 +23,7 @@ import { navigate } from "../core/router.js";
 import { getState, setSession, pushToast } from "../core/store.js";
 import { initBrandLeafletMap } from "../core/brand-map-2d.js";
 import { renderShell } from "./shell.js";
+import { liveLocation } from "../core/live-location.js";
 
 const BUSY_FIXTURE_UNITS = new Set(["RWP-A3", "ISB-A3"]);
 
@@ -36,6 +37,19 @@ export function mountCrewView(container) {
   let actionBusy = false;
   let conflictMsg = "";
   let listMountEl = null;
+  let gpsAssignment, gpsStatus = "off";
+  const gps = liveLocation({
+    getTarget() {
+      const token = getState().sessions.crew?.token;
+      if (!gpsAssignment || !token) return null;
+      return { path: "/crew/assignments/" + encodeURIComponent(gpsAssignment) + "/location", token };
+    },
+    onState(state) {
+      gpsStatus = state;
+      if (!destroyed) renderAssignmentCards();
+    },
+    onError: (message) => pushToast({ message, tone: "rust" }),
+  });
 
   function teardown() {
     if (brandMapHandle) {
@@ -179,6 +193,8 @@ export function mountCrewView(container) {
             type: "button",
             className: "underlined-action",
             onClick: () => {
+              gps.stop();
+              gpsAssignment = null;
               setSession("crew", null);
               assignments = [];
               renderLogin();
@@ -236,11 +252,18 @@ export function mountCrewView(container) {
       const { data } = await api.listCrewAssignments(sess.token);
       if (destroyed) return;
       assignments = data.assignments || [];
+      if (gpsAssignment && !assignments.some((a) => a.assignment_id === gpsAssignment &&
+        ["acknowledged", "en_route", "arrived"].includes(a.status))) {
+        gps.stop(false);
+        gpsAssignment = null;
+      }
       renderAssignmentCards();
       updateCrewMap();
     } catch (err) {
       if (destroyed || err?.code === "ABORTED") return;
       if (err?.status === 401) {
+        gps.stop(false);
+        gpsAssignment = null;
         setSession("crew", null);
         renderLogin(t("sessionExpired"));
       }
@@ -311,6 +334,22 @@ export function mountCrewView(container) {
           el("button", { type: "button", className: "btn", disabled: actionBusy, onClick: () => sendCrewAction(a.assignment_id, "clear") }, t("crewClear"))
         );
       }
+      const live = gpsAssignment === a.assignment_id && gpsStatus !== "off";
+      const locationControl = ["acknowledged", "en_route", "arrived"].includes(a.status)
+        ? el("div", { className: "live-gps-control" },
+          el("button", {
+            type: "button", className: "btn", "aria-pressed": String(live),
+            onClick: () => {
+              if (gps.enabled) gps.stop();
+              if (!live) {
+                gpsAssignment = a.assignment_id;
+                gps.start();
+              }
+            },
+          }, t(live ? "gpsStop" : "gpsShare")),
+          live ? el("p", { className: "field-hint", role: "status" },
+            t(({ waiting: "gpsWaiting", ready: "gpsWaiting", live: "gpsLive", paused: "gpsPaused" })[gpsStatus])) : null)
+        : null;
 
       listMountEl.appendChild(
         el(
@@ -341,7 +380,8 @@ export function mountCrewView(container) {
           a.dispatch_receipt_id
             ? el("div", { className: "field-hint" }, `${t("crewReceipt")}: `, bdiMono(a.dispatch_receipt_id))
             : null,
-          actionButtons.length ? el("div", { className: "crew-actions" }, ...actionButtons) : null
+          actionButtons.length ? el("div", { className: "crew-actions" }, ...actionButtons) : null,
+          locationControl
         )
       );
     }
@@ -354,9 +394,12 @@ export function mountCrewView(container) {
     if (!active) return;
 
     const pts = [];
-    if (Array.isArray(active.start)) {
-      window.L.circleMarker([active.start[1], active.start[0]], { radius: 7, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 }).addTo(routeGroup);
-      pts.push([active.start[1], active.start[0]]);
+    const unitPoint = active.crew_gps?.point || active.start;
+    if (Array.isArray(unitPoint)) {
+      window.L.circleMarker([unitPoint[1], unitPoint[0]], { radius: 7, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 })
+        .bindTooltip(document.createTextNode(t(active.crew_gps ? "gpsCrewLive" : "gpsCrewStart")))
+        .addTo(routeGroup);
+      pts.push([unitPoint[1], unitPoint[0]]);
     }
     if (Array.isArray(active.pin)) {
       window.L.circleMarker([active.pin[1], active.pin[0]], { radius: 8, color: "#FBFBF3", weight: 2, fillColor: "#B84328", fillOpacity: 1 }).addTo(routeGroup);
@@ -384,6 +427,7 @@ export function mountCrewView(container) {
   return {
     destroy() {
       destroyed = true;
+      gps.stop();
       cleanupPoll();
       teardown();
     },

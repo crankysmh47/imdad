@@ -1,6 +1,13 @@
 # Nida-Grid Frontend Contract Notes
 
-Notes for the backend owner regarding gaps or clarifications between `contracts/v1.md` and UI requirements. Frontend never invents endpoints, fields, or WebSocket message types; each item below documents the contract-compliant client-side behavior used in `web/`.
+These notes describe client behavior and the additive voice receipt and location interfaces.
+
+## Voice receipts and live GPS
+
+- A caller can request a recording receipt by adding `receipt: true` to the WebSocket `turn_end` message. `turn_received` acknowledges the upload and `turn_saved` confirms the final transcript is stored. A retry for the same recording ticket returns the existing receipt. Ordinary call clients can omit the flag.
+- A final voice turn containing one recognized Twin Cities landmark can supply the initial unconfirmed scene pin. The case view labels it with `spoken_scene`. A caller pin takes precedence. The dispatcher must confirm the scene before assigning a unit.
+- The caller posts to `/cases/{case_id}/location`. Crew can post to `/crew/assignments/{assignment_id}/location` during their own acknowledged, en route or arrived assignment. Both require the corresponding bearer token and accept `{point:[longitude,latitude]}` or `{point:null}` to stop. The latest fix expires after 30 seconds without updates and is held in memory by the app process. Use one worker or a shared ephemeral store.
+- Authorized views expose live fixes as `caller_gps` and `assignments[].crew_gps`. Each has `point` and `at` fields. Scoped tracking links show response status and estimated routes without device GPS.
 
 1. **Incident type on case creation (`POST /api/v1/cases`)**
    - `contracts/v1.md` accepts `{desk, pin, witness_pin, text}` with no dedicated `incident_type` field.
@@ -28,6 +35,6 @@ Notes for the backend owner regarding gaps or clarifications between `contracts/
 
 7. **Voice channel role behavior (`WS /api/v1/voice`)**
    - Per `contracts/v1.md`, only caller turns produce ASR `partial`/`final` events; dispatcher speech is relayed to the caller and never sent to ASR.
-   - **Client handling:** The dispatcher voice strip connects as `dispatcher` over `/api/v1/voice`, streams 16 kHz mono signed 16-bit LE PCM on push-to-talk, and plays incoming caller PCM while rendering `partial`/`final` transcripts. In `fixture` mode only, an optional **"Training demo: trigger scripted caller turn"** action (also used by the 60-second demo walkthrough) drives a genuine `/api/v1/voice` caller peer socket using the demo case's caller token so judges can experience the full voice-to-map locating sequence on a single screen without altering the protocol.
+   - **Client handling:** The dispatcher connects as a passive listener over `/api/v1/voice`, plays incoming 16 kHz PCM and displays provisional and final transcripts. The fixture walkthrough can drive the socket with the demo caller's token.
 
 The live dispatcher also supports the existing `GET /handover` endpoint and `link_case` action when the server offers related cases.

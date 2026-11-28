@@ -162,6 +162,10 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
       return request(`/cases/${encodeURIComponent(caseId)}`, { ...opts, method: "GET", token });
     },
 
+    async shareLocation(path, token, point) {
+      return request(path, { method: "POST", token, body: { point } });
+    },
+
     async caseAction(caseId, token, { action, action_id = uuid(), ...fields }, opts) {
       return request(`/cases/${encodeURIComponent(caseId)}/actions`, {
         ...opts,

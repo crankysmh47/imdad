@@ -280,6 +280,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     }
 
     let route = null;
+    for (const a of caseView.assignments || []) {
+      if (!a.crew_gps?.point) continue;
+      const idx = mapUnits.findIndex((unit) => unit.unit_id === a.unit_id);
+      if (idx !== -1) mapUnits.splice(idx, 1);
+      mapUnits.push({ ...a, start: a.crew_gps.point, busy: true, source: "gps" });
+    }
     const latestActiveAssign = [...(caseView.assignments || [])].reverse().find((a) => a.status !== "declined" && a.status !== "cleared");
     const targetPin = caseView.pin || st.dispatcher.localPins[caseView.case_id] || lastLocatingTarget?.coords || null;
 
@@ -288,7 +294,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       route = {
         ...assignedRoute,
         label: assignedRoute.simulated ? t("routeSimulatedLabel") : latestActiveAssign.source === "cached" ? t("routeCachedLabel") : t("routeOsrmLabel"),
-        animateUnit: latestActiveAssign.status === "en_route" || activeAnimateRouteUnitId === latestActiveAssign.unit_id,
+        animateUnit: !latestActiveAssign.crew_gps && (latestActiveAssign.status === "en_route" || activeAnimateRouteUnitId === latestActiveAssign.unit_id),
         unit: latestActiveAssign,
       };
     } else if (targetPin && st.health.mode === "fixture") {
@@ -309,15 +315,16 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       ? {
           coords: targetPin,
           typeLabel: (caseView.assessment?.tags || []).join(" / ") || tStatus(caseView.status),
-          place: caseView.assessment?.place_text || lastLocatingTarget?.name || landmark?.name || "Scene pin",
-          sourceLabel: caseView.pin ? t("sourceApi") : lastLocatingTarget?.source === "gazetteer" ? t("sourceGazetteer") : t("sourceLocalPin"),
+          place: caseView.spoken_scene || caseView.assessment?.place_text || lastLocatingTarget?.name || landmark?.name || "Scene pin",
+          sourceLabel: caseView.spoken_scene || (!caseView.pin && lastLocatingTarget?.source === "gazetteer")
+            ? t("sourceGazetteer") : caseView.pin ? t("sourceApi") : t("sourceLocalPin"),
           confidence: !caseView.pin && lastLocatingTarget?.confidence != null ? lastLocatingTarget.confidence : null,
         }
       : null;
 
     mapEngine.renderData({
       incident,
-      witnessPin: caseView.witness_pin || null,
+      witnessPin: caseView.caller_gps?.point || caseView.witness_pin || null,
       localPin: st.dispatcher.localPins[caseView.case_id] || null,
       units: mapUnits,
       route,

@@ -38,8 +38,10 @@ from backend.db import (
 from backend.routing import fetch_route, rank_candidates
 from backend.simulations import incoming_call, sample_catalog, send_assignment, whatsapp_tracking
 from backend.voice import handle_voice, warmup_asr
+from location_support import LivePositions
 
 router = APIRouter(prefix="/api/v1")
+positions = LivePositions()
 
 
 def _require_text(value) -> str:
@@ -116,6 +118,20 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
     ).fetchall()
 
     role = actor["role"]
+    scene_event = conn.execute(
+        """SELECT type, detail_json FROM events WHERE case_id = ?
+        AND type IN ('set_pin', 'scene_suggested') ORDER BY id DESC LIMIT 1""",
+        (case_id if role == "dispatcher" else shared_case_id,),
+    ).fetchone()
+    spoken_scene = (
+        json.loads(scene_event["detail_json"])["name"]
+        if scene_event and scene_event["type"] == "scene_suggested" else None
+    )
+    caller_gps = (
+        positions.read(("caller", case_id))
+        if role != "tracking" and shared_row["status"] not in ("closed", "referred")
+        else None
+    )
     if role == "dispatcher":
         candidates = []
         if shared_row["pin_confirmed"] and pin is not None and shared_row["status"] not in ("closed", "referred"):
@@ -153,6 +169,8 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             "pin": [case_row["pin_lon"], case_row["pin_lat"]] if case_row["pin_lon"] is not None else None,
             "pin_confirmed": bool(case_row["pin_confirmed"]),
             "witness_pin": witness_pin,
+            "caller_gps": caller_gps,
+            "spoken_scene": spoken_scene,
             "reconnect_requested": bool(case_row["reconnect_requested"]),
             "linked_to": linked_primary,
             "linked_cases": linked_children,
@@ -160,7 +178,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             "turns": get_turns(conn, case_id),
             "assessment": get_latest_assessment(conn, case_id),
             "candidates": candidates,
-            "assignments": [format_assignment(r, include_private=True) for r in assignment_rows],
+            "assignments": [_assignment_view(r, live=True) for r in assignment_rows],
             "whatsapp_preview": None,
             "events": events,
         }
@@ -173,7 +191,10 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
         "updated_at": shared_row["updated_at"],
         "pin": pin,
         "pin_confirmed": bool(shared_row["pin_confirmed"]),
-        "assignments": [format_assignment(r, include_private=False) for r in assignment_rows],
+        "spoken_scene": spoken_scene,
+        "assignments": [
+            _assignment_view(r, live=role == "caller", private=False) for r in assignment_rows
+        ],
     }
     if role == "caller":
         wa_row = conn.execute("SELECT * FROM whatsapp_previews WHERE case_id = ?", (shared_case_id,)).fetchone()
@@ -188,9 +209,41 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
                 "expires_at": wa_row["expires_at"],
             }
         view["witness_pin"] = witness_pin
+        view["caller_gps"] = caller_gps
         view["reconnect_requested"] = bool(case_row["reconnect_requested"])
         view["whatsapp_preview"] = wa_preview
     return view
+
+
+def _assignment_view(row, *, live, private=True):
+    item = format_assignment(row, include_private=private)
+    if live and row["status"] in ("acknowledged", "en_route", "arrived"):
+        item["crew_gps"] = positions.read(("crew", row["assignment_id"]))
+    return item
+
+
+@router.post("/cases/{case_id}/location")
+def share_caller_location(case_id: str, data: dict, request: Request):
+    with db_conn() as conn, immediate_tx(conn):
+        actor = actor_for_request(conn, request, "caller")
+        case = pick_case_row(conn, case_id, actor)
+        point = _parse_point(data["point"]) if "point" in data else _parse_point([])
+        if point is not None and case["status"] in ("closed", "referred"):
+            raise HTTPException(409, "Location sharing is closed for this report.")
+        return {"location": positions.write(("caller", case_id), point)}
+
+
+@router.post("/crew/assignments/{assignment_id}/location")
+def share_crew_location(assignment_id: str, data: dict, request: Request):
+    with db_conn() as conn, immediate_tx(conn):
+        actor = actor_for_request(conn, request, "crew")
+        row = conn.execute("SELECT * FROM assignments WHERE assignment_id = ?", (assignment_id,)).fetchone()
+        if not row or row["unit_id"] != actor["unit_id"]:
+            raise HTTPException(403, "Assignment belongs to another crew.")
+        point = _parse_point(data["point"]) if "point" in data else _parse_point([])
+        if point is not None and row["status"] not in ("acknowledged", "en_route", "arrived"):
+            raise HTTPException(409, "Location sharing is unavailable for this assignment.")
+        return {"location": positions.write(("crew", assignment_id), point)}
 
 
 @router.on_event("startup")
@@ -578,6 +631,7 @@ def case_action(case_id: str, data: dict, request: Request):
                 else:
                     target = "closed" if action == "close" else "referred"
                     conn.execute("UPDATE cases SET status = ? WHERE case_id = ?", (target, case_id))
+                    positions.write(("caller", case_id), None)
             else:
                 raise HTTPException(422, "Unknown case action.")
 
@@ -598,7 +652,7 @@ def crew_inbox(request: Request):
             "SELECT * FROM assignments WHERE unit_id = ? ORDER BY rowid ASC",
             (actor["unit_id"],),
         ).fetchall()
-        return {"assignments": [format_assignment(r, include_private=True) for r in rows]}
+        return {"assignments": [_assignment_view(r, live=True) for r in rows]}
 
 
 @router.post("/crew/assignments/{assignment_id}/actions")
@@ -637,6 +691,8 @@ def crew_action(assignment_id: str, data: dict, request: Request):
                 conn.execute("UPDATE units SET state = 'busy' WHERE unit_id = ?", (row["unit_id"],))
             elif action == "clear":
                 conn.execute("UPDATE units SET state = 'available' WHERE unit_id = ?", (row["unit_id"],))
+            if action in ("decline", "clear"):
+                positions.write(("crew", assignment_id), None)
 
             recompute_case_status_for_episode(conn, row["case_id"], row["episode"])
             append_event(conn, row["case_id"], after, "crew", {"assignment_id": assignment_id}, at=ts)

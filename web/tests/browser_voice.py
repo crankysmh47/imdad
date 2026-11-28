@@ -17,7 +17,7 @@ with sync_playwright() as playwright:
     context = browser.new_context(permissions=["microphone"])
     caller = context.new_page()
     caller.goto(f"{base}/#caller")
-    caller.get_by_role("tab", name="Talk to rescue").click()
+    caller.get_by_role("button", name="Call rescue in app").click()
     caller.wait_for_function("sessionStorage.getItem('ng_session_caller')")
     case_id = caller.evaluate("JSON.parse(sessionStorage.getItem('ng_session_caller')).case_id")
     other_tab = context.new_page()
