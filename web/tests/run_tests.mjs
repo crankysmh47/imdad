@@ -1,5 +1,5 @@
 /**
- * Lightweight automated unit tests for Nida-Grid frontend (Section F.8).
+ * Lightweight automated unit tests for Imdad frontend (Section F.8).
  * Run with: node --test web/tests/run_tests.mjs
  * Requires zero API keys and zero external packages.
  */
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import { resampleMono, encodePcm16LE, float32ToPcm16k, decodePcm16LE, TARGET_SAMPLE_RATE } from "../js/audio/pcm.js";
-import { normalizeText, matchLocations, nearestLandmark } from "../js/dispatcher/gazetteer.js";
+import { normalizeText, matchLocations, nearestLandmark, setGazetteerEntries } from "../js/dispatcher/gazetteer.js";
 import { createLocatingController, LOCATING_PHASES } from "../js/dispatcher/locating-sequence.js";
 import { createApiClient, ApiError } from "../js/core/api.js";
 import { assignmentRoute, trackingUrl, suggestedDispatchUnit, formatHumanCaseId, suggestDeskFromPin, buildSimulatedRoute, formatEta, haversineKm } from "../js/core/utils.js";
@@ -19,10 +19,12 @@ import { assignmentRoute, trackingUrl, suggestedDispatchUnit, formatHumanCaseId,
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const gazetteerData = JSON.parse(readFileSync(join(__dirname, "../data/gazetteer.json"), "utf-8"));
 const entries = gazetteerData.entries;
+setGazetteerEntries(entries, gazetteerData.match_rules);
+const locationCases = JSON.parse(readFileSync(join(__dirname, "location-cases.json"), "utf-8"));
 
 test("tracking links stay on the frontend and live routes use supplied geometry", () => {
-  const origin = "https://nida-grid.test";
-  const path = "/?track=demo&case=NG-demo#caller";
+  const origin = "https://imdad.test";
+  const path = "/?track=demo&case=IMD-demo#caller";
   assert.equal(trackingUrl(path, origin).href, origin + path);
   assert.equal(trackingUrl("//elsewhere.test" + path, origin), null);
   assert.equal(trackingUrl("/?track=demo#caller", origin), null);
@@ -75,12 +77,40 @@ test("PCM 16-bit LE encoder clamps out-of-range samples and round-trips accurate
   assert.ok(Math.abs(decoded[4] - 0.5) < 0.001);
 });
 
-test("Gazetteer entries all lie within Twin Cities bounds and match Urdu & English phrases", () => {
-  assert.ok(entries.length >= 25);
+test("The two sets of 50 landmarks resolve in English, Urdu and Roman Urdu", () => {
+  const core = entries.slice(0, 100);
+  for (const desk of ["islamabad", "rawalpindi"]) assert.equal(core.filter((entry) => entry.desk === desk).length, 50);
+  for (const entry of core) {
+    const context = entry.context ? " Islamabad" : "";
+    const roman = entry.aliases.find((alias) => /^[\x00-\x7F]+$/.test(alias) && /[a-z]/i.test(alias) &&
+      alias.toLowerCase() !== entry.name.toLowerCase());
+    assert.ok(roman, entry.id);
+    for (const phrase of [entry.name, entry.urdu, roman]) {
+      assert.equal(matchLocations(phrase + context).best?.entry.id, entry.id, phrase);
+    }
+  }
+});
+
+test("Gazetteer geometry and original transcript evidence are constrained to verified matches", () => {
   for (const e of entries) {
+    if (!e.coords) {
+      assert.equal(e.precision, "unverified");
+      assert.equal(e.source, null);
+      continue;
+    }
     const [lng, lat] = e.coords;
     assert.ok(lng >= 72.8 && lng <= 73.35, `Longitude out of bounds for ${e.id}: ${lng}`);
     assert.ok(lat >= 33.45 && lat <= 33.85, `Latitude out of bounds for ${e.id}: ${lat}`);
+    assert.ok(e.source.length && e.source.every(({url, geometry}) =>
+      /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/.test(url) && ["point", "line", "area"].includes(geometry)));
+  }
+  for (const sample of locationCases) {
+    const result = matchLocations(sample.text);
+    assert.equal(result.best?.entry.id ?? null, sample.best, sample.text);
+    if (sample.qualifier) assert.equal(result.best.qualifier, sample.qualifier, sample.text);
+    if (sample.evidence) assert.equal(result.best.matchedAlias, sample.evidence, sample.text);
+    if (sample.candidates) assert.deepEqual(result.candidates.map((match) => match.entry.id).sort(), sample.candidates.sort(), sample.text);
+    for (const span of result.spans) assert.equal(sample.text.slice(span.start, span.end), span.text, sample.text);
   }
 
   const faizabadUrdu = "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔";
@@ -89,7 +119,7 @@ test("Gazetteer entries all lie within Twin Cities bounds and match Urdu & Engli
   assert.equal(m1.best.entry.id, "faizabad");
   assert.ok(m1.spans.length >= 1);
   assert.ok(m1.spans[0].text.includes("فیض آباد"));
-  assert.ok(m1.candidates.length >= 2);
+  assert.equal(m1.candidates.length, 1);
 
   const m2 = matchLocations("Accident reported near Sector F-10 Markaz", entries, { preferredDesk: "islamabad" });
   assert.equal(m2.best?.entry.id, "f10");
@@ -134,7 +164,8 @@ test("Locating timeline progresses through all phases and supports skip & reduce
     reducedMotion: false,
   });
 
-  for (const tMs of [50, 500, 1500, 2400, 3200, LOCATING_PHASES.TOTAL_MS + 10]) {
+  for (const tMs of [10, LOCATING_PHASES.INTERPRETING_END + 1, LOCATING_PHASES.SCAN_END + 1,
+    LOCATING_PHASES.MATCH_END + 1, LOCATING_PHASES.CONVERGE_END + 1, LOCATING_PHASES.TOTAL_MS + 10]) {
     fakeNow = tMs;
     if (queuedCb) {
       const fn = queuedCb;
@@ -222,7 +253,7 @@ test("API client uses same-origin paths, retries GET on 503, never retries POST,
 
   const prePostCount = calls.length;
   await assert.rejects(
-    () => client.caseAction("NG-1", "tok", { action: "approve", action_id: "a1" }),
+    () => client.caseAction("IMD-1", "tok", { action: "approve", action_id: "a1" }),
     (err) => err instanceof ApiError && err.status === 409 && err.code === "CONFLICT"
   );
   // POST must never auto-retry
@@ -230,10 +261,10 @@ test("API client uses same-origin paths, retries GET on 503, never retries POST,
 });
 
 test("Utility helpers format human IDs, suggest desks accurately, and build simulated routes", () => {
-  const h1 = formatHumanCaseId("NG-abc123456789", "rawalpindi");
-  const h2 = formatHumanCaseId("NG-abc123456789", "rawalpindi");
+  const h1 = formatHumanCaseId("IMD-abc123456789", "rawalpindi");
+  const h2 = formatHumanCaseId("IMD-abc123456789", "rawalpindi");
   assert.equal(h1, h2);
-  assert.match(h1, /^NG-RWP-\d{4}$/);
+  assert.match(h1, /^IMD-RWP-\d{4}$/);
 
   assert.equal(suggestDeskFromPin([73.08694, 33.66444]), "rawalpindi");
   assert.equal(suggestDeskFromPin([73.0715, 33.7152]), "islamabad");

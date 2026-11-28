@@ -1,5 +1,5 @@
 /**
- * Hash-based router for Nida-Grid role views and legal/credit pages.
+ * Hash-based router for Imdad role views and legal/credit pages.
  * Routes: "", "caller" (alias "civilian"), "dispatcher" (alias "rescue"), "crew", "credits", "privacy", "terms"
  * Supports query parameters for scoped caller tracking links: /?track=...&case=...#caller
  */

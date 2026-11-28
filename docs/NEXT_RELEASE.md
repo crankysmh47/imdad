@@ -1,13 +1,13 @@
-# Nida-Grid implementation handoff
+# Imdad implementation handoff
 
 The next release should let a caller report an incident from a phone, see what the desk has done, and correct a misunderstanding before a unit goes to the wrong place. Keep Rawalpindi and Islamabad as separate geographic desks. Within each desk, one dispatcher can manage ambulance, fire and rescue units. All staff and assignments in the public deployment are part of the demo.
 
 ## 1. Restore a dependable production baseline
 
-- Start in the existing Nida-Grid working tree. On 28 November, the working tree contained uncommitted caller, map, English/Urdu, CSS, browser test and demo-guide changes, plus the untracked atlas and its credits in `web/maps/`. Review and carry these into the release. A clean checkout of `09654df` alone misses the map-first intake and centered recording button.
+- Start in the existing Imdad working tree. On 28 November, the working tree contained uncommitted caller, map, English/Urdu, CSS, browser test and demo-guide changes, plus the untracked atlas and its credits in `web/maps/`. Review and carry these into the release. A clean checkout of `09654df` alone misses the map-first intake and centered recording button.
 - The production Vercel caller module matched `09654df`. Its configured API was the shared GenAlign Hugging Face Space. The backend reported live and ready, and allowed the production Vercel origin. In fresh Chrome sessions on the public site, the previously issued **hosted** passcode worked with Rawalpindi dispatcher and crew unit `RWP-A2`. Both login POSTs returned 200 and the forms closed. The separately issued local passcode differs. The reported failed attempt has no established cause.
 - Label fixture and hosted sign-in instructions clearly. Preserve the selected desk when live desk switching asks for a new login. Read submitted form values reliably with password managers and autofill. Distinguish an invalid login, an expired session and a waking or unreachable backend. Supply judge access privately. Test successful and incorrect credentials in fresh browsers, on both desks and on a phone.
-- Deploy the reviewed frontend to the existing **production alias** and apply compatible API changes to the existing **shared Space**. Preserve its other app, check its health before and after, and protect existing demo data during schema changes or restarts. Verify the public alias serves the intended revision and uses the expected API and voice WebSocket. Record the deployed revisions and repeat the three-role walkthrough there. [Vercel frontend](https://nida-grid.vercel.app) · [Backend health](https://hank47-genalign-api.hf.space/api/v1/health)
+- The current frontend and standalone API are deployed separately. Verify the production domain serves the intended revision and that HTTP and the voice WebSocket both work through the caller and dispatcher flows. Record the deployed revisions and repeat the three-role walkthrough after changes. [Vercel frontend](https://imdad-dispatch.vercel.app) · [Backend health](https://hank47-imdad.hf.space/api/v1/health)
 
 ## 2. Fix the map and caller tracking
 

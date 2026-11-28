@@ -22,8 +22,8 @@ from run import create_app
 
 
 def _start_live_server(db_path: Path):
-    os.environ["NIDA_DB_PATH"] = str(db_path)
-    os.environ["NIDA_PASSCODE"] = "live-test-pass"
+    os.environ["IMDAD_DB_PATH"] = str(db_path)
+    os.environ["IMDAD_PASSCODE"] = "live-test-pass"
     port = free_port()
     server = uvicorn.Server(uvicorn.Config(create_app(live=True), host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -47,12 +47,12 @@ def _stop_live_server(server, thread) -> None:
 def main() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = Path(tmpdir) / "nida_verify.sqlite3"
-        os.environ["NIDA_OSRM_BASE"] = "offline"
-        os.environ["NIDA_LLM_PROVIDER"] = "stub"
-        os.environ["NIDA_ASR_PROVIDER"] = "stub"
-        os.environ["NIDA_ASR_STUB_SCRIPTED"] = "0"
-        os.environ["NIDA_ANALYSIS_DISABLED"] = "0"
-        os.environ["NIDA_SESSION_TTL_SECONDS"] = "7200"
+        os.environ["IMDAD_OSRM_BASE"] = "offline"
+        os.environ["IMDAD_LLM_PROVIDER"] = "stub"
+        os.environ["IMDAD_ASR_PROVIDER"] = "stub"
+        os.environ["IMDAD_ASR_STUB_SCRIPTED"] = "0"
+        os.environ["IMDAD_ANALYSIS_DISABLED"] = "0"
+        os.environ["IMDAD_SESSION_TTL_SECONDS"] = "7200"
 
         base, server, thread = _start_live_server(db_path)
         try:
@@ -158,7 +158,7 @@ def main() -> None:
             print("OK [4/7] OSRM dated cache hit and unavailable fallback (no straight-line ETA)")
 
             # 5. Analysis unavailable fallback + close/reopen episode isolation (T08)
-            os.environ["NIDA_ANALYSIS_DISABLED"] = "1"
+            os.environ["IMDAD_ANALYSIS_DISABLED"] = "1"
             t8_case = http_json(base, "/api/v1/cases", "POST", body={"desk": "rawalpindi", "pin": [73.08694, 33.66444], "witness_pin": None, "text": "گاڑی ٹکرائی ہے"})
             t8_id = t8_case["case_id"]
             t8_view = http_json(base, f"/api/v1/cases/{t8_id}/actions", "POST", token=desk_token, body={"action": "confirm_pin", "action_id": str(uuid4())})
@@ -179,13 +179,13 @@ def main() -> None:
             http_json(base, f"/api/v1/cases/{t8_id}/actions", "POST", token=desk_token, body={"action": "close", "action_id": str(uuid4()), "reason": "Done"})
             reopened = http_json(base, f"/api/v1/cases/{t8_id}/actions", "POST", token=desk_token, body={"action": "reopen", "action_id": str(uuid4()), "reason": "Caller called back"})
             assert reopened["status"] == "under_review" and len(reopened["assignments"]) == 1
-            os.environ["NIDA_ANALYSIS_DISABLED"] = "0"
+            os.environ["IMDAD_ANALYSIS_DISABLED"] = "0"
             print("OK [5/7] Analysis-disabled manual dispatch and episode-isolated close/reopen")
 
             # 6. Token expiry returns 401 (T07 / R16)
-            os.environ["NIDA_SESSION_TTL_SECONDS"] = "-1"
+            os.environ["IMDAD_SESSION_TTL_SECONDS"] = "-1"
             expired_sess = http_json(base, "/api/v1/session", "POST", body={"role": "dispatcher", "id": "rawalpindi", "passcode": "live-test-pass"})
-            os.environ["NIDA_SESSION_TTL_SECONDS"] = "7200"
+            os.environ["IMDAD_SESSION_TTL_SECONDS"] = "7200"
             http_json(base, "/api/v1/cases", token=expired_sess["token"], expected=401)
             print("OK [6/7] Expired session token rejected with 401")
 

@@ -16,7 +16,7 @@ if (
   throw new Error("Pass the API origin, using HTTPS for a hosted backend.");
 }
 
-const staging = await mkdtemp(join(tmpdir(), "nida-vercel-"));
+const staging = await mkdtemp(join(tmpdir(), "imdad-vercel-"));
 const output = join(staging, ".vercel", "output");
 const frontend = join(output, "static");
 await mkdir(output, { recursive: true });
@@ -26,7 +26,13 @@ await cp(fileURLToPath(new URL("../web/", import.meta.url)), frontend, {
 });
 await writeFile(
   join(frontend, "api-origin.js"),
-  `export const API_ORIGIN = ${JSON.stringify(api.origin)};\n`,
+  `export const API_ORIGIN = ${JSON.stringify(api.origin)};\n` +
+    `export const HTTP_API_ORIGIN = ${JSON.stringify(loopback ? api.origin : "")};\n`,
 );
-await writeFile(join(output, "config.json"), JSON.stringify({ version: 3 }));
+const routes = loopback ? [] : [{
+  src: "/api/v1/(.*)",
+  dest: api.origin + "/api/v1/$1",
+  methods: ["GET", "HEAD", "POST"],
+}];
+await writeFile(join(output, "config.json"), JSON.stringify({ version: 3, routes }));
 console.log(staging);

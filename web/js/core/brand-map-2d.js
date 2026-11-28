@@ -5,6 +5,14 @@
  * Guards teardown and pending timers strictly so fast route transitions produce zero Leaflet errors.
  */
 
+import { t } from "./i18n.js";
+import { icon } from "./icons.js";
+
+export function showTwinCities(map) {
+  map.stop();
+  map.setView([33.675, 73.067], 12, { animate: false });
+}
+
 let leafletVectorLoadPromise = null;
 let brand2dStylePromise = null;
 
@@ -124,6 +132,23 @@ export function initBrandLeafletMap(
 
   if (scaleControl) {
     L.control.scale({ imperial: false, metric: true, position: "bottomleft" }).addTo(map);
+  }
+
+  if (interactive && zoomControl) {
+    const home = new L.Control({ position: "topleft" });
+    home.onAdd = () => {
+      const box = L.DomUtil.create("div", "leaflet-bar map-home-control");
+      const button = L.DomUtil.create("button", "", box);
+      button.type = "button";
+      button.title = t("mapReturnArea");
+      button.setAttribute("aria-label", t("mapReturnArea"));
+      button.append(icon("fitBounds", { size: 16 }));
+      button.addEventListener("click", () => showTwinCities(map));
+      L.DomEvent.disableClickPropagation(box);
+      L.DomEvent.disableScrollPropagation(box);
+      return box;
+    };
+    home.addTo(map);
   }
 
   map.createPane("localAtlas").style.zIndex = "350";

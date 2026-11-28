@@ -103,7 +103,7 @@ export function mountCrewView(container) {
     });
 
     let unitId = "RWP-A2";
-    let passcode = st.health.mode === "fixture" ? "fixture" : "";
+    let passcode = st.health.mode === "fixture" ? "imdad" : "";
 
     const unitInput = el("input", {
       className: "input mono",

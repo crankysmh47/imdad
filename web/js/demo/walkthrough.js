@@ -93,7 +93,7 @@ export async function runSixtySecondDemo({
 
   if (!deskSession || deskSession.desk !== "rawalpindi") {
     onStepNotice("Step 1/4: Signing into Rawalpindi fixture desk...");
-    const { data } = await api.signIn({ role: "dispatcher", id: "rawalpindi", passcode: "fixture" });
+    const { data } = await api.signIn({ role: "dispatcher", id: "rawalpindi", passcode: "imdad" });
     deskSession = data;
     setSession("dispatcher", data);
   }

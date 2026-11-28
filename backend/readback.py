@@ -82,7 +82,7 @@ def _voice(model_path):
 
 def synthesize(script):
     english = bool(re.search(r"[A-Za-z]", script)) and not re.search(r"[\u0600-\u06ff]", script)
-    path = os.getenv("NIDA_ENGLISH_VOICE" if english else "NIDA_URDU_VOICE")
+    path = os.getenv("IMDAD_ENGLISH_VOICE" if english else "IMDAD_URDU_VOICE")
     if not path:
         raise HTTPException(503, "Readback audio is unavailable. Read the displayed script over push-to-talk.")
     try:

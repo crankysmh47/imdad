@@ -1,5 +1,5 @@
 /**
- * Passive Caller Audio & Voice Message Monitor for the Nida-Grid dispatcher workstation.
+ * Passive Caller Audio & Voice Message Monitor for the Imdad dispatcher workstation.
  * Displays an acoustic hairline waveform and caller voice transcript whenever the dispatcher
  * reads a voice message or monitors an active live caller turn over /api/v1/voice.
  * The dispatcher can explicitly join and use push-to-talk.
@@ -14,8 +14,6 @@ import { createAudioPlayback } from "../audio/audio-playback.js";
 import { createVoiceClient } from "../audio/voice-client.js";
 import { createWaveformRenderer } from "./waveform.js";
 import { matchLocations } from "./gazetteer.js";
-
-const MESSAGE_ANIM_DURATION_MS = 3400;
 
 export function createVoiceStrip({
   getReducedMotion = () => false,
@@ -34,21 +32,19 @@ export function createVoiceStrip({
   let finalText = "";
   let hasDemoCaller = false;
   let latestRecordingId = null;
+  let recordingRequest = null;
+  let recordingUrl = null;
   let activeCaseId = null;
   let activeToken = null;
   let destroyed = false;
 
   let callStartedAt = null;
   let callTimerInterval = null;
-  let playTimerInterval = null;
-  let playEndTimeout = null;
-  let playStartedMs = 0;
 
   const playback = createAudioPlayback({
     onStateChange: (isSpeaking) => {
       if (destroyed) return;
       if (isSpeaking) {
-        cancelMessageTimer();
         setStripState("call");
       } else if (state === "call") {
         setStripState(provisionalText ? "processing" : "idle");
@@ -58,6 +54,9 @@ export function createVoiceStrip({
 
   const capture = createAudioCapture();
   let joined = false;
+  let wantsConversation = false;
+  let socketBound = false;
+  let socketStatus = "closed";
   let callWaiting = false;
   let talking = false;
   let press = null;
@@ -88,16 +87,25 @@ export function createVoiceStrip({
   const wsClient = createVoiceClient({
     onReady: () => {
       if (destroyed) return;
-      if (joined) wsClient.sendConversation(true);
+      if (wantsConversation) wsClient.sendConversation(true);
       syncConversation();
       if (state === "error" && errorCode === "socket") {
         setStripState("idle");
       }
     },
+    onConversation: (connected) => {
+      joined = connected;
+      wantsConversation = connected;
+      if (!connected && !hasDemoCaller) {
+        wsClient.disconnect();
+        socketBound = false;
+        socketStatus = "closed";
+      }
+      syncConversation();
+    },
     onPartial: (text) => {
       if (destroyed) return;
       provisionalText = text || "";
-      cancelMessageTimer();
       if (state !== "call") {
         setStripState("processing");
       }
@@ -107,17 +115,13 @@ export function createVoiceStrip({
       if (destroyed) return;
       provisionalText = "";
       finalText = turn?.text || "";
-      if (finalText) {
-        playMessageAnimation({ animateWords: true });
-      } else {
-        setStripState("idle");
-        renderTranscript(false);
-      }
+      if (!playback.isSpeaking() && recordingPlayer.paused) setStripState("idle");
+      renderTranscript(Boolean(finalText));
       onFinalTurn(turn);
     },
     onAudio: (pcmBuffer) => {
       if (destroyed) return;
-      if (!talking) playback.enqueuePcm(pcmBuffer);
+      if (joined && !talking) playback.enqueuePcm(pcmBuffer);
     },
     onError: (detail) => {
       if (destroyed) return;
@@ -125,10 +129,13 @@ export function createVoiceStrip({
     },
     onStatus: (wsStatus) => {
       if (destroyed) return;
+      socketStatus = wsStatus;
       syncConversation();
       if (wsStatus === "reconnecting" || wsStatus === "error") {
         stopTalking();
-        if (activeCaseId) {
+        joined = false;
+        syncConversation();
+        if (activeCaseId && errorCode !== "socket") {
           setError("socket", t("voiceErrSocket"));
         }
       } else if (wsStatus === "ready" && errorCode === "socket") {
@@ -137,11 +144,18 @@ export function createVoiceStrip({
     },
   });
 
+  function connectCaseVoice() {
+    if (!activeCaseId || !activeToken) return;
+    socketBound = true;
+    wsClient.connect({ caseId: activeCaseId, token: activeToken });
+  }
+
   const joinButton = el("button", { type: "button", className: "btn btn-compact", onClick: () => {
     playback.unlock();
-    if (!wsClient.sendConversation(!joined)) { wsClient.retry(); return; }
-    joined = !joined;
-    if (!joined) stopTalking();
+    wantsConversation = !joined;
+    if (!wantsConversation) stopTalking();
+    if (!socketBound) connectCaseVoice();
+    else if (!wsClient.sendConversation(wantsConversation)) wsClient.retry();
     syncConversation();
   } }, t("joinConversation"));
   const talkButton = el("button", { type: "button", className: "btn btn-green btn-compact", style: "touch-action:none",
@@ -156,8 +170,11 @@ export function createVoiceStrip({
     root.dataset.joined = String(joined);
     joinButton.dataset.waiting = String(callWaiting && !joined && wsClient.isReady());
     talkButton.classList.toggle("hidden", !joined);
-    talkButton.disabled = !wsClient.isReady();
-    joinButton.textContent = wsClient.isReady() ? t(joined ? "voiceLeave" : callWaiting ? "answerCall" : "joinConversation") : t("voiceRetry");
+    talkButton.disabled = !wsClient.isReady() || !wantsConversation;
+    const answering = wantsConversation && !joined && (wsClient.isReady() || socketStatus === "connecting");
+    joinButton.disabled = answering;
+    joinButton.textContent = t(joined ? "voiceLeave" : answering ? "voiceConnecting" : wantsConversation ? "voiceRetry" :
+      callWaiting ? "answerCall" : "joinConversation");
   }
 
   // DOM construction
@@ -186,23 +203,37 @@ export function createVoiceStrip({
       onClick: async () => {
         const caseId = activeCaseId;
         const recordingId = latestRecordingId;
-        if (!recordingId) {
-          if (state === "playing") stopMessageAnimation();
-          else if (finalText) playMessageAnimation({ animateWords: true });
+        if (!recordingId) return;
+        if (recordingUrl) {
+          try { await recordingPlayer.play(); }
+          catch (error) { setError("recording", error.message); }
           return;
         }
+        const request = new AbortController();
+        recordingRequest = request;
         replayBtn.disabled = true;
         try {
-          const { data } = await api.caseMedia(caseId, activeToken, "voice", recordingId);
-          if (destroyed || caseId !== activeCaseId) return;
-          recordingPlayer.src = "data:" + data.mime + ";base64," + data.content;
+          const { data } = await api.caseMedia(caseId, activeToken, "voice", recordingId, {
+            binary: true, signal: request.signal, retries: 0,
+          });
+          if (destroyed || request.signal.aborted) return;
+          if (data instanceof Blob) recordingUrl = URL.createObjectURL(data);
+          else recordingUrl = "data:" + data.mime + ";base64," + data.content;
+          recordingPlayer.src = recordingUrl;
           recordingPlayer.classList.remove("hidden");
-          await recordingPlayer.play().catch(() => {});
-        } catch (err) { setError("recording", err.detail || err.message); }
-        finally { replayBtn.disabled = false; }
+          await recordingPlayer.play();
+          if (errorCode === "recording") setStripState("idle");
+        } catch (err) {
+          if (!destroyed && !request.signal.aborted) setError("recording", err.detail || err.message);
+        } finally {
+          if (recordingRequest === request) {
+            recordingRequest = null;
+            replayBtn.disabled = false;
+          }
+        }
       },
     },
-    t("voiceReplay")
+    t("playRecording")
   );
 
   const simBtn = el(
@@ -235,7 +266,25 @@ export function createVoiceStrip({
     t("voiceRetry")
   );
 
-  const recordingPlayer = el("audio", { controls: true, className: "case-attachment hidden", "aria-label": t("playRecording") });
+  const endRecordingPlayback = () => {
+    if (state === "playing") setStripState("idle");
+  };
+  const recordingPlayer = el("audio", {
+    controls: true, className: "case-attachment hidden", "aria-label": t("playRecording"),
+    onPlaying: () => setStripState("playing"), onPause: endRecordingPlayback, onEnded: endRecordingPlayback,
+  });
+
+  function clearRecording() {
+    recordingRequest?.abort();
+    recordingRequest = null;
+    replayBtn.disabled = false;
+    recordingPlayer.pause();
+    recordingPlayer.removeAttribute("src");
+    recordingPlayer.load();
+    recordingPlayer.classList.add("hidden");
+    if (recordingUrl?.startsWith("blob:")) URL.revokeObjectURL(recordingUrl);
+    recordingUrl = null;
+  }
   const controlsWrap = el("div", { className: "voice-controls hidden" }, replayBtn, simBtn, retryBtn, recordingPlayer);
 
   const root = el(
@@ -257,12 +306,12 @@ export function createVoiceStrip({
   const waveform = createWaveformRenderer(waveCanvas, { getReducedMotion });
 
   function syncControlsVisibility() {
-    const showReplay = Boolean(latestRecordingId || finalText);
+    const showReplay = Boolean(latestRecordingId);
     const showSim = getMode() === "fixture" && Boolean(activeCaseId) && hasDemoCaller && typeof onSimulateCallerTurn === "function";
     const showRetry = state === "error";
 
     replayBtn.classList.toggle("hidden", !showReplay);
-    replayBtn.textContent = t(latestRecordingId ? "playRecording" : state === "playing" ? "voicePause" : "voiceReplay");
+    replayBtn.textContent = t("playRecording");
     simBtn.classList.toggle("hidden", !showSim);
     retryBtn.classList.toggle("hidden", !showRetry);
 
@@ -284,8 +333,7 @@ export function createVoiceStrip({
       liveAnnouncer.textContent = t("voiceProcessing");
     } else if (state === "playing") {
       stateLabelEl.textContent = t("voiceMsgTitle");
-      const elapsedSec = Math.min(4, Math.floor((Date.now() - playStartedMs) / 1000));
-      subMetaEl.textContent = `00:0${elapsedSec} / 00:04`;
+      subMetaEl.textContent = t("playRecording");
       liveAnnouncer.textContent = t("voiceMsgTitle");
     } else if (activeCaseId && finalText) {
       stateLabelEl.textContent = t("voiceMsgTitle");
@@ -307,23 +355,11 @@ export function createVoiceStrip({
     }
   }
 
-  function cancelMessageTimer() {
-    if (playTimerInterval) {
-      clearInterval(playTimerInterval);
-      playTimerInterval = null;
-    }
-    if (playEndTimeout) {
-      clearTimeout(playEndTimeout);
-      playEndTimeout = null;
-    }
-  }
-
   function setStripState(nextState) {
     state = nextState || "idle";
     root.dataset.state = state;
 
     if (state !== "call") cancelCallTimer();
-    if (state !== "playing") cancelMessageTimer();
 
     if (state === "call") {
       callStartedAt = new Date().toISOString();
@@ -348,34 +384,6 @@ export function createVoiceStrip({
     onStateChange(state);
   }
 
-  function playMessageAnimation({ animateWords = true } = {}) {
-    if (destroyed || !finalText) return;
-    cancelMessageTimer();
-    playStartedMs = Date.now();
-    setStripState("playing");
-    renderTranscript(animateWords);
-
-    playTimerInterval = setInterval(() => {
-      if (!destroyed && state === "playing") {
-        const elapsedSec = Math.min(4, Math.floor((Date.now() - playStartedMs) / 1000));
-        subMetaEl.textContent = `00:0${elapsedSec} / 00:04`;
-      }
-    }, 350);
-
-    playEndTimeout = setTimeout(() => {
-      if (!destroyed && state === "playing") {
-        setStripState("idle");
-      }
-    }, MESSAGE_ANIM_DURATION_MS);
-  }
-
-  function stopMessageAnimation() {
-    cancelMessageTimer();
-    if (state === "playing") {
-      setStripState("idle");
-    }
-  }
-
   function setError(code, message) {
     errorCode = code;
     errorText = message;
@@ -383,7 +391,7 @@ export function createVoiceStrip({
     renderTranscript(false);
   }
 
-  function renderTranscript(animateWords = false) {
+  function renderTranscript(animate = false) {
     clearNode(transcriptBox);
     if (state === "error" && errorText) {
       transcriptBox.appendChild(
@@ -400,7 +408,8 @@ export function createVoiceStrip({
     const combinedSample = `${finalText} ${provisionalText}`;
     const isUrdu = /[\u0600-\u06FF]/.test(combinedSample);
     const line = el("div", {
-      className: isUrdu ? "voice-transcript-urdu" : "voice-transcript-ltr",
+      className: (isUrdu ? "voice-transcript-urdu" : "voice-transcript-ltr") +
+        (animate && !getReducedMotion() ? " motion-status-in" : ""),
       dir: isUrdu ? "rtl" : "ltr",
       lang: isUrdu ? "ur" : "en",
     });
@@ -408,57 +417,20 @@ export function createVoiceStrip({
     if (finalText) {
       const { spans } = matchLocations(finalText, getGazetteer());
       let cursor = 0;
-      const appendSegment = (str, isLocation, entry, wordOffset) => {
-        if (!str) return wordOffset;
-        if (isLocation && entry) {
-          const btn = el(
-            "button",
-            {
-              type: "button",
-              className: animateWords && !getReducedMotion() ? "loc-underline voice-word-reveal" : "loc-underline",
-              dataset: { locationId: entry.id },
-              onMouseenter: () => onLocationHover(entry),
-              onFocus: () => onLocationHover(entry),
-              onMouseleave: () => onLocationHover(null),
-              onBlur: () => onLocationHover(null),
-              onClick: () => onLocationSelect(entry),
-            },
-            str
-          );
-          if (animateWords && !getReducedMotion()) btn.style.animationDelay = `${Math.min(280, wordOffset * 28)}ms`;
-          line.appendChild(btn);
-          return wordOffset + 1;
-        }
-        if (animateWords && !getReducedMotion()) {
-          const words = str.split(/(\s+)/);
-          for (const w of words) {
-            if (!w) continue;
-            if (/^\s+$/.test(w)) {
-              line.appendChild(document.createTextNode(w));
-            } else {
-              const span = el("span", { className: "voice-word-reveal" }, w);
-              span.style.animationDelay = `${Math.min(320, wordOffset * 24)}ms`;
-              line.appendChild(span);
-              wordOffset += 1;
-            }
-          }
-          return wordOffset;
-        }
-        line.appendChild(document.createTextNode(str));
-        return wordOffset;
-      };
-
-      let wordIdx = 0;
-      for (const sp of spans) {
-        if (sp.start > cursor) {
-          wordIdx = appendSegment(finalText.slice(cursor, sp.start), false, null, wordIdx);
-        }
-        wordIdx = appendSegment(finalText.slice(sp.start, sp.end), true, sp.entry, wordIdx);
-        cursor = sp.end;
+      for (const span of spans) {
+        if (span.start > cursor) line.append(document.createTextNode(finalText.slice(cursor, span.start)));
+        const entry = span.entry;
+        line.append(el("button", {
+          type: "button", className: "loc-underline", dataset: { locationId: entry.id },
+          onMouseenter: () => onLocationHover(entry),
+          onFocus: () => onLocationHover(entry),
+          onMouseleave: () => onLocationHover(null),
+          onBlur: () => onLocationHover(null),
+          onClick: () => onLocationSelect(entry),
+        }, span.text));
+        cursor = span.end;
       }
-      if (cursor < finalText.length) {
-        appendSegment(finalText.slice(cursor), false, null, wordIdx);
-      }
+      if (cursor < finalText.length) line.append(document.createTextNode(finalText.slice(cursor)));
     }
 
     if (provisionalText) {
@@ -472,9 +444,6 @@ export function createVoiceStrip({
 
   const onVisibility = () => {
     if (document.hidden) stopTalking();
-    if (document.hidden && state === "playing") {
-      stopMessageAnimation();
-    }
   };
   document.addEventListener("visibilitychange", onVisibility);
 
@@ -487,6 +456,7 @@ export function createVoiceStrip({
 
     bindCase({ caseId, token, latestCallerTurnText = "", latestRecordingId: recordingId = null, waiting = false, hasDemoCallerToken = false }) {
       const changed = caseId !== activeCaseId || token !== activeToken;
+      if (changed || recordingId !== latestRecordingId) clearRecording();
       activeCaseId = caseId || null;
       root.classList.toggle("hidden", !activeCaseId);
       activeToken = token || null;
@@ -497,33 +467,27 @@ export function createVoiceStrip({
       syncControlsVisibility();
 
       if (changed) {
-        recordingPlayer.pause();
-        recordingPlayer.removeAttribute("src");
-        recordingPlayer.classList.add("hidden");
         stopTalking();
         joined = false;
+        wantsConversation = false;
         syncConversation();
         playback.stopPlayback();
         cancelCallTimer();
-        cancelMessageTimer();
         provisionalText = "";
         finalText = latestCallerTurnText || "";
         errorCode = null;
         errorText = "";
-        if (activeCaseId && activeToken) {
-          wsClient.connect({ caseId: activeCaseId, token: activeToken });
-        } else {
-          wsClient.disconnect();
-        }
-        if (finalText) {
-          playMessageAnimation({ animateWords: true });
-        } else {
-          setStripState("idle");
-          renderTranscript(false);
-        }
+        wsClient.disconnect();
+        socketBound = false;
+        socketStatus = "closed";
+        if (hasDemoCaller) connectCaseVoice();
+        syncConversation();
+        setStripState("idle");
+        renderTranscript(false);
       } else if (latestCallerTurnText && latestCallerTurnText !== finalText && !provisionalText) {
         finalText = latestCallerTurnText;
-        playMessageAnimation({ animateWords: true });
+        renderTranscript(true);
+        updateStatusText();
       } else {
         updateStatusText();
       }
@@ -546,7 +510,7 @@ export function createVoiceStrip({
 
     refreshPrefs() {
       waveform.refresh();
-      replayBtn.textContent = t(latestRecordingId ? "playRecording" : state === "playing" ? "voicePause" : "voiceReplay");
+      replayBtn.textContent = t("playRecording");
       retryBtn.textContent = t("voiceRetry");
       simBtn.textContent = t("voiceSimulateCaller");
       updateStatusText();
@@ -554,18 +518,15 @@ export function createVoiceStrip({
     },
 
     replayMessage() {
-      if (finalText) {
-        playMessageAnimation({ animateWords: true });
-      }
-      root.focus();
+      if (latestRecordingId && !replayBtn.disabled) replayBtn.click();
+      else root.focus();
     },
 
     destroy() {
-      recordingPlayer.pause();
+      clearRecording();
       stopTalking();
       destroyed = true;
       cancelCallTimer();
-      cancelMessageTimer();
       playback.destroy();
       wsClient.disconnect();
       waveform.destroy();

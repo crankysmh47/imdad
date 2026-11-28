@@ -1,5 +1,5 @@
 /**
- * Refined Canvas 2D acoustic hairline waveform renderer for the Nida-Grid caller audio bar.
+ * Refined Canvas 2D acoustic hairline waveform renderer for the Imdad caller audio bar.
  * Zero per-frame heap allocations, DPR-crisp 1.5px vertical hairlines centered on a fine baseline.
  * Renders a poised stationary envelope at rest (no idle RAF spin) and organic cream/soft-amber
  * syllabic motion during voice message playback, live caller audio, and ASR processing.
@@ -51,7 +51,7 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
   }
 
   function isActiveAnimatedState(st) {
-    return st === "playing" || st === "call" || st === "speaking" || st === "processing";
+    return st === "call" && Boolean(analyser);
   }
 
   function idleAmplitudeAt(index, total) {
@@ -186,7 +186,7 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
       drawFrame(ts);
       return;
     }
-    drawFrame(ts);
+    if (ts - lastTs >= 32) drawFrame(ts);
     rafId = requestAnimationFrame(tick);
   }
 

@@ -1,4 +1,4 @@
-/* Nida-Grid Base Styles & Shared Components (Restored Original Design)
+/* Imdad Base Styles & Shared Components (Restored Original Design)
  * Warm off-white #F4F3EA background everywhere, sharp corners, 1px hairline borders,
  * Barlow Condensed sentence-case headings, Barlow body, Courier Prime mono.
  */
@@ -24,7 +24,10 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.45;
-  background: var(--bg-page);
+  background:
+    radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--safe) 8%, transparent), transparent 70%) top right / 45rem 24rem no-repeat,
+    radial-gradient(ellipse at 0% 100%, color-mix(in srgb, var(--amber) 7%, transparent), transparent 75%) bottom left / 37rem 22rem no-repeat,
+    var(--bg-page);
   color: var(--ink-0);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
@@ -184,12 +187,11 @@ html[dir="rtl"] .section-heading {
   white-space: nowrap;
 }
 
-.site-wordmark .word-nida {
-  color: var(--ink-inverse);
-}
-
-.site-wordmark .word-grid {
-  color: var(--amber);
+[dir="rtl"] .site-wordmark {
+  font-family: var(--font-urdu);
+  font-size: 1.2rem;
+  line-height: 1.8;
+  letter-spacing: normal;
 }
 
 .site-nav {
@@ -695,6 +697,20 @@ html[dir="rtl"] .status-chip {
   height: 32px !important;
   line-height: 30px !important;
 }
+
+.map-home-control button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: var(--bg-field);
+  color: var(--ink-0);
+  cursor: pointer;
+}
+
+.map-home-control button:hover { background: var(--amber-tint); }
 
 .brand-leaflet-host .leaflet-control-scale-line {
   background: rgba(244, 243, 234, 0.92) !important;

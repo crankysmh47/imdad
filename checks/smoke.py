@@ -1,4 +1,4 @@
-"""Shared HTTP and WebSocket contract smoke check for Nida-Grid."""
+"""Shared HTTP and WebSocket contract smoke check for Imdad."""
 
 import argparse
 import json
@@ -73,7 +73,7 @@ def run_smoke(base: str, passcode: str, rwp_dispatcher: str, isb_dispatcher: str
     health = wait_ready(base)
     mode = health["mode"]
     html = http_text(base, "/")
-    assert "Nida-Grid" in html, "Root static mount did not serve starter UI"
+    assert "Imdad" in html, "Root static mount did not serve starter UI"
     print(f"OK health ({mode}) and static root")
 
     http_json(base, "/api/v1/session", "POST", body={"role": "dispatcher", "id": rwp_dispatcher, "passcode": "wrong"}, expected=401)
@@ -263,7 +263,7 @@ def run_smoke(base: str, passcode: str, rwp_dispatcher: str, isb_dispatcher: str
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", help="Base URL of an already running server, e.g. http://127.0.0.1:8001")
-    parser.add_argument("--passcode", default="fixture")
+    parser.add_argument("--passcode", default="imdad")
     parser.add_argument("--rwp-dispatcher", default="rawalpindi")
     parser.add_argument("--isb-dispatcher", default="islamabad")
     args = parser.parse_args()

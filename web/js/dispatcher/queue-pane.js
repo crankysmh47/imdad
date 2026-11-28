@@ -1,11 +1,10 @@
 /**
- * Clean 3-column "Incoming reports" queue table pane for Nida-Grid dispatcher:
+ * Clean 3-column "Incoming reports" queue table pane for Imdad dispatcher:
  * Columns: Case (mono ticket + subtle type subline), Status chip, Elapsed timer.
  * Fits cleanly in 310px without horizontal scroll or crowding.
  */
 
 import { el, clearNode, bdiMono, formatHumanCaseId, formatElapsed } from "../core/utils.js";
-import { getState } from "../core/store.js";
 import { icon } from "../core/icons.js";
 import { t, tStatus } from "../core/i18n.js";
 
@@ -33,8 +32,8 @@ export function sortCasesByUrgency(cases, detailsMap) {
     const sb = STATUS_WEIGHT[b.status] ?? 1;
     if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
     if (Boolean(a.call_waiting) !== Boolean(b.call_waiting)) return a.call_waiting ? -1 : 1;
-    const ua = URGENCY_WEIGHT[da?.assessment?.urgency] ?? 0;
-    const ub = URGENCY_WEIGHT[db?.assessment?.urgency] ?? 0;
+    const ua = URGENCY_WEIGHT[a.urgency ?? da?.assessment?.urgency] ?? 0;
+    const ub = URGENCY_WEIGHT[b.urgency ?? db?.assessment?.urgency] ?? 0;
     if (ua !== ub) return ub - ua;
     if (sa !== sb) return sb - sa;
     return Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0);
@@ -56,7 +55,6 @@ export function createQueuePane({
 } = {}) {
   let collapsed = false;
   let lastCount = 0;
-  let lastOrder = "";
   const rows = new Map();
 
   const liveRegion = el("div", { className: "sr-only", "aria-live": "polite" });
@@ -120,10 +118,6 @@ export function createQueuePane({
     }
     lastCount = sorted.length;
 
-    const order = sorted.map(({ case_id }) => case_id).join(",");
-    const animateOrder = order !== lastOrder && !getState().reducedMotion && tableWrap.clientHeight > 0 && !document.hidden;
-    const before = animateOrder ? new Map([...rows].map(([id, { tr }]) => [id, tr.getBoundingClientRect().top])) : null;
-    lastOrder = order;
     const selectedRow = document.activeElement;
     const active = new Set(sorted.map(({ case_id }) => case_id));
     for (const [id, row] of rows) {
@@ -168,8 +162,8 @@ export function createQueuePane({
         rows.set(id, row);
         if (newCaseIds.has(id) && !item.call_waiting) tr.classList.add("motion-incoming-row");
       }
-      const type = detail?.operator_details?.category
-        ? t("type_" + detail.operator_details.category) : (detail?.assessment?.tags || []).join(" · ");
+      const category = item.category ?? detail?.operator_details?.category;
+      const type = category ? t("type_" + category) : (item.tags || detail?.assessment?.tags || []).join(" · ");
       if (row.type.textContent !== type) row.type.textContent = type;
       row.type.classList.toggle("hidden", !type);
       row.tr.classList.toggle("is-new", newCaseIds.has(id));
@@ -188,24 +182,13 @@ export function createQueuePane({
     }
     if (waitingTicket) liveRegion.textContent = t("dispatcherCallWaitingShort") + " " + waitingTicket;
     if (tbody.contains(selectedRow) && document.activeElement !== selectedRow) selectedRow.focus({ preventScroll: true });
-    if (before) {
-      for (const [id, row] of rows) {
-        if (!before.has(id)) continue;
-        row.movement?.cancel();
-        const offset = before.get(id) - row.tr.getBoundingClientRect().top;
-        if (typeof row.tr.animate === "function" && Math.abs(offset) > 1 && Math.abs(offset) < tableWrap.clientHeight) {
-          row.movement = row.tr.animate([{ transform: "translateY(" + offset + "px)" }, { transform: "none" }], {
-            duration: 210, easing: "cubic-bezier(.2,.8,.2,1)",
-          });
-        }
-      }
-    }
   }
 
   function tickTimers() {
     const nowMs = Date.now();
     tbody.querySelectorAll("[data-created-at]").forEach((node) => {
-      node.textContent = formatElapsed(node.dataset.createdAt, nowMs);
+      const elapsed = formatElapsed(node.dataset.createdAt, nowMs);
+      if (node.textContent !== elapsed) node.textContent = elapsed;
     });
   }
 
@@ -215,7 +198,6 @@ export function createQueuePane({
 
   return {
     element: root,
-    stopMotion: () => rows.forEach((row) => row.movement?.cancel()),
     render,
     tickTimers,
     setDrawerOpen,

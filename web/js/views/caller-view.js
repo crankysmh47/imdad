@@ -35,7 +35,7 @@ import { renderShell } from "./shell.js";
 import { createAudioCapture } from "../audio/audio-capture.js";
 import { createAudioPlayback } from "../audio/audio-playback.js";
 import { createVoiceClient } from "../audio/voice-client.js";
-import { sendVoiceNote, waveFile } from "../audio/recorded-note.js";
+import { waveFile } from "../audio/recorded-note.js";
 import { liveLocation } from "../core/live-location.js";
 import { icon } from "../core/icons.js";
 
@@ -95,6 +95,7 @@ export function mountCallerView(container, routeInfo = {}) {
   const capture = createAudioCapture();
   const noteCapture = createAudioCapture();
   let noteChunks, noteUrl, noteTimer, noteTicket, noteStarting = false, noteRecording = false;
+  let callAttachment = null;
   const playback = createAudioPlayback();
   let completeVoiceConnect = null;
 
@@ -722,13 +723,11 @@ export function mountCallerView(container, routeInfo = {}) {
             try {
               if (!noteTicket) {
                 const { data } = await api.createCase({ desk, pin: scenePin, witness_pin: witnessPin });
-                noteTicket = { case_id: data.case_id, token: data.caller_token, intake: "voice_msg" };
+                noteTicket = { case_id: data.case_id, token: data.caller_token, intake: "voice_msg", recording_id: uuid() };
               }
               if (destroyed) return;
-              await sendVoiceNote(noteTicket.case_id, noteTicket.token, noteChunks, voiceEvents.signal, () => {
-                voiceStatusMsg = t("voiceTranscribing");
-                syncVoiceInlineUi();
-              });
+              await api.addVoiceNote(noteTicket.case_id, noteTicket.token, noteTicket.recording_id, waveFile(noteChunks),
+                { signal: voiceEvents.signal });
               if (!destroyed) {
                 setSession("caller", noteTicket);
                 void uploadPhotos(noteTicket);
@@ -770,7 +769,7 @@ export function mountCallerView(container, routeInfo = {}) {
 
           const request = { desk, pin: scenePin, witness_pin: witnessPin, text: finalText };
           if (reportMethod === "choose" && navigator.onLine === false) {
-            safeJsonSet("ng.outbox", request, "sessionStorage");
+            safeJsonSet("imdad.outbox", request, "sessionStorage");
             errBanner.textContent = "Saved on this device. The training report will be sent when you reconnect.";
             errBanner.classList.remove("hidden");
             return;
@@ -1160,7 +1159,14 @@ export function mountCallerView(container, routeInfo = {}) {
       )
     );
     if (!sess?.isTracking && !cv.assignments?.length && !["closed", "referred"].includes(cv.status)) {
-      if (cv.spoken_scene && !cv.pin_confirmed) trackerMountEl.appendChild(el("p", { className: "field-hint" }, t("voiceSuggestedPin")));
+      if (cv.spoken_scene && !cv.pin_confirmed) {
+        const suggestion = cv.location_suggestion;
+        const note = t(cv.pin ? "voiceSuggestedPin" : "locationApproximate");
+        const location = [cv.spoken_scene, suggestion?.qualifier].filter(Boolean).join(" · ");
+        trackerMountEl.append(el("p", { className: "field-hint" }, location + " · " + note));
+      } else if (!cv.pin_confirmed && cv.location_suggestion?.precision === "ambiguous") {
+        trackerMountEl.append(el("p", { className: "field-hint" }, t("locationMultiple")));
+      }
       if (pendingPin) trackerMountEl.appendChild(el("button", {
         type: "button", className: "btn",
         onClick: async () => {
@@ -1329,7 +1335,7 @@ export function mountCallerView(container, routeInfo = {}) {
       const callStatus = !cv.dispatcher_joined
         ? cv.call_waiting
           ? el("span", { className: "field-hint", role: "status" }, t("dispatcherCallWaiting"))
-          : el("div", { className: "field" }, el("span", {className: "field-hint"}, t("dispatcherUnavailable")), el("button", { type: "button", className: "btn btn-compact", onClick: () => requestLiveCall() }, t("directCall")))
+          : el("div", { className: "field" }, el("span", {className: "field-hint"}, t("dispatcherUnavailable")), el("button", { type: "button", className: "btn btn-compact", onClick: (event) => requestLiveCall(event.currentTarget) }, t("directCall")))
         : !voiceConnected
           ? el("button", { type: "button", className: "btn btn-compact", onClick: () => joinCallerVoice(sess) }, t("voiceJoin"))
           : el("button", { type: "button", className: "underlined-action", onClick: () => voiceClient.disconnect() }, t("voiceLeave"));
@@ -1353,6 +1359,9 @@ export function mountCallerView(container, routeInfo = {}) {
             callStatus
           ),
           cv.dispatcher_joined ? pttBtn : null,
+          callAttachment?.failed ? el("button", {
+            type: "button", className: "underlined-action", onClick: () => attachCallRecording(sess),
+          }, t("retryCallRecording")) : null,
           cv.call_waiting && !cv.dispatcher_joined ? el("button", { type: "button", className: "underlined-action", onClick: cancelLiveCall }, t("cancelCallRequest")) : null
         )
       );
@@ -1379,10 +1388,18 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   async function requestLiveCall(button) {
-    if (requestingCall || submitting || noteStarting || noteRecording) return;
+    if (requestingCall || submitting || noteStarting) return;
+    if (noteRecording) stopNote();
+    const preview = noteUrl && noteChunks?.length ? waveFile(noteChunks) : null;
+    const recordingId = noteTicket?.recording_id || uuid();
     playback.unlock();
     requestingCall = true;
-    if (button) button.disabled = true;
+    const label = button?.lastChild;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      if (label) label.textContent = t("requestingCall");
+    }
     try {
       const existing = callerSession();
       let session = existing || noteTicket;
@@ -1401,10 +1418,39 @@ export function mountCallerView(container, routeInfo = {}) {
         renderTrackerShell();
       }
       joinCallerVoice(session);
+      if (preview) {
+        callAttachment = { id: recordingId, clip: preview };
+        void attachCallRecording(session);
+      }
       void uploadPhotos(session);
       void pollTracker();
     } catch (error) { if (!destroyed) pushToast({ message: error.detail || error.message, tone: "rust" }); }
-    finally { requestingCall = false; if (button) button.disabled = false; }
+    finally {
+      requestingCall = false;
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        if (label) label.textContent = t("directCall");
+      }
+    }
+  }
+
+  async function attachCallRecording(session) {
+    const attachment = callAttachment;
+    if (!attachment || attachment.sending) return;
+    attachment.sending = true;
+    try {
+      await api.addVoiceNote(session.case_id, session.token, attachment.id, attachment.clip, { signal: voiceEvents.signal });
+      if (callAttachment === attachment) callAttachment = null;
+    } catch (error) {
+      if (!destroyed && callAttachment === attachment) {
+        attachment.failed = true;
+        pushToast({ message: error.detail || error.message, tone: "rust" });
+      }
+    } finally {
+      attachment.sending = false;
+      if (!destroyed && callerSession() === session) void pollTracker();
+    }
   }
 
   async function cancelLiveCall() {
@@ -1440,6 +1486,7 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   function resetReport() {
+    callAttachment = null;
     pendingPhotos = [];
     followupText = "";
     followupAction = null;

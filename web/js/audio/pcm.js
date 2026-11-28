@@ -1,5 +1,5 @@
 /**
- * Pure PCM audio conversion and resampling utilities for Nida-Grid voice channel.
+ * Pure PCM audio conversion and resampling utilities for Imdad voice channel.
  * Target wire format per contracts/v1.md:
  * 16 kHz, mono, signed 16-bit little-endian PCM, no container header, even byte length.
  */

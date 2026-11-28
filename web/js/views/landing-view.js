@@ -1,6 +1,6 @@
 /**
- * Restored Landing View ("Nida-Grid") matching the original split screenshot:
- * - Sentence-case heading "Nida-Grid" + subtitle
+ * Restored Landing View ("Imdad") matching the original split screenshot:
+ * - Sentence-case heading "Imdad" + subtitle
  * - One soft-amber "Run the 60-second demo" button directly under subtitle (+ inline plain status line)
  * - Left stacked deep-green blocks ("Rescue Team" #21463E + "Civilian" #163631)
  * - Right large muted Twin Cities map with "Rawalpindi / Islamabad · © OpenStreetMap · OpenFreeMap" strip

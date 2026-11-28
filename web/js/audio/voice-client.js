@@ -21,6 +21,7 @@ export function createVoiceClient({
   onPartial = () => {},
   onFinal = () => {},
   onAudio = () => {},
+  onConversation = () => {},
   onError = () => {},
   onStatus = () => {},
 } = {}) {
@@ -29,6 +30,8 @@ export function createVoiceClient({
   let ready = false;
   let intentionalClose = false;
   let reconnectTimer = null;
+  let connectionTimer = null;
+  let heartbeatTimer = null;
   let reconnectAttempt = 0;
 
   function clearReconnect() {
@@ -36,6 +39,11 @@ export function createVoiceClient({
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+  }
+
+  function clearSocketTimers() {
+    clearTimeout(connectionTimer);
+    clearInterval(heartbeatTimer);
   }
 
   function connect({ caseId, token }) {
@@ -63,6 +71,7 @@ export function createVoiceClient({
     }
 
     const current = ws;
+    connectionTimer = setTimeout(() => current.close(), 12000);
 
     current.onopen = () => {
       if (ws !== current) return;
@@ -83,10 +92,17 @@ export function createVoiceClient({
         return;
       }
       if (msg.type === "ready") {
+        clearTimeout(connectionTimer);
         ready = true;
         reconnectAttempt = 0;
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = setInterval(() => {
+          if (ws === current && current.readyState === WebSocket.OPEN) current.send('{"type":"ping"}');
+        }, 20000);
         onStatus("ready");
         onReady();
+      } else if (msg.type === "conversation") {
+        onConversation(msg.joined === true);
       } else if (msg.type === "partial") {
         onPartial(msg.text || "");
       } else if (msg.type === "final") {
@@ -103,6 +119,7 @@ export function createVoiceClient({
 
     current.onclose = (evt) => {
       if (ws !== current) return;
+      clearSocketTimers();
       ready = false;
       ws = null;
       if (intentionalClose) {
@@ -133,6 +150,7 @@ export function createVoiceClient({
     if (!params) return;
     intentionalClose = false;
     reconnectAttempt = 0;
+    clearSocketTimers();
     if (ws) {
       try {
         ws.close();
@@ -166,6 +184,7 @@ export function createVoiceClient({
   function disconnect() {
     intentionalClose = true;
     clearReconnect();
+    clearSocketTimers();
     ready = false;
     if (ws) {
       const old = ws;

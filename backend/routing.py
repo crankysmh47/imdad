@@ -71,7 +71,7 @@ DEMO_ROUTE_CACHE = [
 
 def _osrm_base() -> str:
     load_env_once()
-    return os.getenv("NIDA_OSRM_BASE", "https://router.project-osrm.org").strip().rstrip("/")
+    return os.getenv("IMDAD_OSRM_BASE", "https://router.project-osrm.org").strip().rstrip("/")
 
 
 def _matches_point(a: list[float], b: list[float], tol: float = 0.0005) -> bool:
@@ -86,7 +86,7 @@ def _demo_cached_match(start: list[float], dest: list[float]) -> dict | None:
 
 
 def _get_json(url: str, timeout: float = 2.5) -> dict:
-    req = Request(url, headers={"User-Agent": "Nida-Grid/1.0"})
+    req = Request(url, headers={"User-Agent": "Imdad/1.0"})
     with urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 

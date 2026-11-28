@@ -1,5 +1,5 @@
 /**
- * Shared pure utilities for Nida-Grid frontend.
+ * Shared pure utilities for Imdad frontend.
  * Zero innerHTML with server or user strings; DOM construction uses textContent exclusively.
  */
 
@@ -82,17 +82,17 @@ export function bdiMono(value, extraClass = "") {
 
 /**
  * Deterministic human-readable case number derived from opaque case_id and desk.
- * Example: NG-RWP-0412 (always retains raw case_id internally for API requests).
+ * Example: IMD-RWP-0412 (always retains raw case_id internally for API requests).
  */
 export function formatHumanCaseId(caseId, desk) {
-  if (!caseId) return "NG-0000";
+  if (!caseId) return "IMD-0000";
   const prefix = desk === "islamabad" ? "ISB" : desk === "rawalpindi" ? "RWP" : "GEN";
   let hash = 0;
   for (let i = 0; i < caseId.length; i++) {
     hash = ((hash << 5) - hash + caseId.charCodeAt(i)) | 0;
   }
   const num = String(Math.abs(hash) % 10000).padStart(4, "0");
-  return `NG-${prefix}-${num}`;
+  return `IMD-${prefix}-${num}`;
 }
 
 export function formatCoord(pin, digits = 5) {

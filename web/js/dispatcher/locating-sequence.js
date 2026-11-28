@@ -1,15 +1,15 @@
 /**
- * Single-timeline locating choreography controller for Nida-Grid (Section E6).
- * Total duration ~3600ms (or 800ms new-case variant; instant cross-fade in reduced motion).
+ * Single-timeline locating choreography controller for Imdad (Section E6).
+ * A short map-reference animation. Reduced motion applies the result immediately.
  * Skippable via skip(), cancellable via cancel(), and 100% pure/testable with injectable clock/rAF.
  */
 
 export const LOCATING_PHASES = {
-  INTERPRETING_END: 300,
-  SCAN_END: 1100,
-  MATCH_END: 2000,
-  CONVERGE_END: 3000,
-  TOTAL_MS: 3600,
+  INTERPRETING_END: 80,
+  SCAN_END: 230,
+  MATCH_END: 420,
+  CONVERGE_END: 590,
+  TOTAL_MS: 760,
 };
 
 export function createLocatingController({
@@ -53,7 +53,7 @@ export function createLocatingController({
     const reducedMotion = Boolean(config.reducedMotion);
     const variant = config.variant === "brief" ? "brief" : "full";
     const resolved = Boolean(config.target && Array.isArray(config.target.coords));
-    const totalMs = variant === "brief" ? 800 : resolved ? LOCATING_PHASES.TOTAL_MS : 1800;
+    const totalMs = variant === "brief" ? 350 : resolved ? LOCATING_PHASES.TOTAL_MS : LOCATING_PHASES.MATCH_END;
 
     const run = {
       id: Math.random().toString(36).slice(2),
@@ -104,14 +104,14 @@ export function createLocatingController({
       let visibleCandidates = [];
 
       if (variant === "brief") {
-        phase = elapsed < 350 ? "matching" : resolved ? "locked" : "unresolved";
-        rippleProgress = elapsed >= 350 ? Math.min(1, (elapsed - 350) / 450) : 0;
+        phase = elapsed < 130 ? "matching" : resolved ? "locked" : "unresolved";
+        rippleProgress = elapsed >= 130 ? Math.min(1, (elapsed - 130) / 220) : 0;
       } else if (!resolved) {
-        if (elapsed < 300) {
+        if (elapsed < LOCATING_PHASES.INTERPRETING_END) {
           phase = "interpreting";
-        } else if (elapsed < 1300) {
+        } else if (elapsed < LOCATING_PHASES.SCAN_END) {
           phase = "scanning";
-          scanProgress = (elapsed - 300) / 1000;
+          scanProgress = (elapsed - LOCATING_PHASES.INTERPRETING_END) / (LOCATING_PHASES.SCAN_END - LOCATING_PHASES.INTERPRETING_END);
         } else {
           phase = "unresolved";
         }
@@ -172,6 +172,7 @@ export function createLocatingController({
     if (!activeRun) return false;
     const run = activeRun;
     stopLoop();
+    run.skipped = true;
     const endPhase = run.resolved ? "locked" : "unresolved";
     emitPhase(run, endPhase);
     onFrame({

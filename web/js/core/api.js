@@ -1,11 +1,11 @@
 /**
- * Single contract-aligned HTTP API client for Nida-Grid (/api/v1).
+ * Single contract-aligned HTTP API client for Imdad (/api/v1).
  * Supports same-origin and split hosting, timeouts, abort on navigation,
  * safe-request (GET) retry with exponential backoff, and structured error mapping.
  */
 
 import { uuid } from "./utils.js";
-import { API_ORIGIN } from "../../api-origin.js";
+import { HTTP_API_ORIGIN } from "../../api-origin.js";
 
 export class ApiError extends Error {
   constructor(message, { status = 0, detail = "", code = "NETWORK" } = {}) {
@@ -17,7 +17,7 @@ export class ApiError extends Error {
   }
 }
 
-export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis), basePath = `${API_ORIGIN}/api/v1`, defaultTimeoutMs = 10000 } = {}) {
+export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis), basePath = `${HTTP_API_ORIGIN}/api/v1`, defaultTimeoutMs = 10000 } = {}) {
   let navController = new AbortController();
 
   function abortPendingNavigation() {
@@ -29,7 +29,7 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
     navController = new AbortController();
   }
 
-  async function request(path, { method = "GET", token = "", body = undefined, timeoutMs = defaultTimeoutMs, signal = null, retries = undefined } = {}) {
+  async function request(path, { method = "GET", token = "", body = undefined, timeoutMs = defaultTimeoutMs, signal = null, retries = undefined, binary = false } = {}) {
     const isSafe = method === "GET" || method === "HEAD";
     const navigation = navController.signal;
     const maxRetries = retries !== undefined ? retries : isSafe ? 2 : 0;
@@ -57,17 +57,20 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
       try {
         const headers = {};
         if (token) headers["Authorization"] = `Bearer ${token}`;
-        if (body !== undefined) headers["Content-Type"] = "application/json";
+        const audioBody = body instanceof Blob;
+        if (body !== undefined) headers["Content-Type"] = audioBody ? body.type : "application/json";
 
         const res = await fetchImpl(`${basePath}${path}`, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: body === undefined || audioBody ? body : JSON.stringify(body),
           signal: reqController.signal,
         });
 
-        clearTimeout(timer);
         const latencyMs = Math.round(performance.now() - startedAt);
+        if (res.ok && binary && !res.headers.get("content-type")?.includes("application/json")) {
+          return { data: await res.blob(), latencyMs };
+        }
         let payload = null;
         try {
           payload = await res.json();
@@ -121,6 +124,7 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
           code: isTimeout ? "TIMEOUT" : "NETWORK",
         });
       } finally {
+        clearTimeout(timer);
         navigation.removeEventListener("abort", onNavAbort);
         if (signal) signal.removeEventListener("abort", onExternalAbort);
       }
@@ -170,8 +174,14 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
       return request("/cases/" + encodeURIComponent(caseId) + "/photos", { method: "POST", token, body: {image} });
     },
 
-    async caseMedia(caseId, token, kind, id) {
-      return request("/cases/" + encodeURIComponent(caseId) + "/media/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id), { token });
+    async addVoiceNote(caseId, token, id, clip, opts) {
+      return request("/cases/" + encodeURIComponent(caseId) + "/voice-notes/" + encodeURIComponent(id),
+        { timeoutMs: 18000, ...opts, method: "POST", token, body: clip });
+    },
+
+    async caseMedia(caseId, token, kind, id, { binary = false, ...opts } = {}) {
+      const path = "/cases/" + encodeURIComponent(caseId) + "/media/" + encodeURIComponent(kind) + "/" + encodeURIComponent(id);
+      return request(path + (binary ? "?raw=1" : ""), { ...opts, token, binary });
     },
 
     async transferCase(caseId, token, desk, reason) {

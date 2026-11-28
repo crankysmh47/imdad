@@ -1,5 +1,5 @@
 /**
- * Command Palette (Cmd/Ctrl+K) and Keyboard Shortcuts modal (?) for Nida-Grid.
+ * Command Palette (Cmd/Ctrl+K) and Keyboard Shortcuts modal (?) for Imdad.
  * Uses restored sentence-case headings, sharp #FBFBF3 buttons, and bordered status chips.
  */
 

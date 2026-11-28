@@ -5,12 +5,12 @@ from secrets import token_urlsafe
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from backend.readback import apply_readbacks, make_readback, synthesize
 from backend.api import operator_details
-from backend.media import MAX_PHOTOS, encode_media, scene_photo
-from backend.voice import TALKING_DISPATCHERS, _pcm16_to_wav_bytes
-from location_support import LivePositions, spoken_location
+from backend.media import MAX_PHOTOS, encode_media, read_voice_note, scene_photo
+from backend.voice import TALKING_DISPATCHERS, _pcm16_to_wav_bytes, relay_voice
+from location_support import LivePositions, location_suggestion
 
 router = APIRouter(prefix="/api/v1")
 positions = LivePositions()
@@ -98,11 +98,14 @@ def add_turn(case, text, source):
             "end_ms": 1000 if source == "voice" else None}
     case["turns"].append(turn)
     event(case, "final_turn", "caller", seq=turn["seq"])
-    if source == "voice" and case["pin"] is None and case["status"] in {"received", "under_review"}:
-        location = spoken_location(text)
+    if not case["pin_confirmed"] and not case.get("linked_to") and case["status"] in {"received", "under_review"} and (
+        case["pin"] is None or case.get("location_suggestion")
+    ):
+        location = location_suggestion(text, case["desk"])
         if location:
-            case["spoken_scene"], case["pin"] = location
-            event(case, "scene_suggested", "system", name=case["spoken_scene"])
+            case["location_suggestion"] = location
+            case["spoken_scene"], case["pin"] = location["name"], location["point"]
+            event(case, "scene_suggested", "system", **location)
     if case["assessment"] is None:
         assess(case)
     return turn
@@ -169,7 +172,7 @@ def view(case, actor):
     role = actor["role"]
     public = {"case_id", "desk", "status", "created_at", "updated_at", "pin", "pin_confirmed", "spoken_scene"}
     if role == "caller":
-        public |= {"witness_pin", "reconnect_requested", "whatsapp_preview"}
+        public |= {"witness_pin", "reconnect_requested", "whatsapp_preview", "location_suggestion"}
     result = (
         {**case, "candidates": candidates(case), "whatsapp_preview": None}
         if role == "dispatcher" else {k: v for k, v in case.items() if k in public}
@@ -239,7 +242,7 @@ def health():
 @router.post("/session")
 def sign_in(data: dict):
     role, name = data.get("role"), data.get("id")
-    if data.get("passcode") != "fixture" or not isinstance(name, str):
+    if data.get("passcode") != "imdad" or not isinstance(name, str):
         raise HTTPException(401, "Incorrect fixture credentials.")
     if role == "dispatcher" and name in desks:
         desk, unit_id = name, None
@@ -259,7 +262,7 @@ def create_case(data: dict):
     report = data.get("text")
     if report is not None:
         report = require_text(report)
-    case_id = "NG-" + uuid4().hex[:12]
+    case_id = "IMD-" + uuid4().hex[:12]
     case = {
         "case_id": case_id, "desk": desk, "status": "received",
         "created_at": stamp(), "updated_at": stamp(),
@@ -279,7 +282,10 @@ def create_case(data: dict):
 def list_cases(request: Request):
     actor = actor_for(request, "dispatcher")
     return {"cases": [{k: case[k] for k in ("case_id", "desk", "status", "created_at")} |
-                      {"call_waiting": bool(case.get("call_waiting")) and case["status"] not in ("closed","referred")}
+                      {"call_waiting": bool(case.get("call_waiting")) and case["status"] not in ("closed","referred"),
+                       "urgency": (case.get("assessment") or {}).get("urgency"),
+                       "tags": (case.get("assessment") or {}).get("tags", []),
+                       "category": (case.get("operator_details") or {}).get("category")}
                       for case in cases.values() if case["desk"] == actor["desk"]]}
 
 
@@ -379,6 +385,7 @@ def case_action(case_id: str, data: dict, request: Request):
         case["pin"] = point(data.get("pin"))
         case["pin_confirmed"] = False
         case.pop("spoken_scene", None)
+        case.pop("location_suggestion", None)
         if "witness_pin" in data:
             case["witness_pin"] = point(data["witness_pin"])
     elif action == "open_review":
@@ -430,12 +437,30 @@ def add_photo(case_id: str, data: dict, request: Request):
 
 
 @router.get("/cases/{case_id}/media/{kind}/{media_id}")
-def case_attachment(case_id: str, kind: str, media_id: str, request: Request):
+def case_attachment(case_id: str, kind: str, media_id: str, request: Request, raw: bool = False):
     pick_case(case_id, actor_for(request, "caller", "dispatcher"))
     content = media.get(case_id, {}).get((kind, media_id))
     if content is None:
         raise HTTPException(404, "Attachment unavailable.")
-    return encode_media(content, "audio/wav" if kind == "voice" else "image/jpeg")
+    mime = "audio/wav" if kind == "voice" else "image/jpeg"
+    return Response(content, media_type=mime) if raw else encode_media(content, mime)
+
+
+@router.post("/cases/{case_id}/voice-notes/{recording_id}")
+async def upload_voice_note(case_id: str, recording_id: str, request: Request):
+    case = pick_case(case_id, actor_for(request, "caller"))
+    if case["status"] in ("closed", "referred"):
+        raise HTTPException(409, "This report is closed.")
+    pcm = await read_voice_note(request)
+    receipts = case.setdefault("recording_receipts", {})
+    if recording_id not in receipts:
+        clips = media.setdefault(case_id, {})
+        if sum(kind == "voice" for kind, _ in clips) >= 8:
+            raise HTTPException(409, "This report already has eight recordings.")
+        turn = add_turn(case, FIRE if case["turns"] else CRASH, "voice")
+        clip = receipts[recording_id] = str(turn["seq"])
+        clips["voice", clip] = _pcm16_to_wav_bytes(pcm)
+    return {"id": receipts[recording_id]}
 
 
 @router.post("/cases/{case_id}/transfer")
@@ -578,7 +603,7 @@ async def voice(ws: WebSocket):
                 if active and len(message["bytes"]) % 2 == 0 and len(recorded) + len(message["bytes"]) <= 1_920_000:
                     recorded.extend(message["bytes"])
                 if active and peer and len(message["bytes"]) % 2 == 0:
-                    await peer.send_bytes(message["bytes"])
+                    await relay_voice(peer, message["bytes"])
                 continue
             import json
             control = json.loads(message["text"])
@@ -586,17 +611,19 @@ async def voice(ws: WebSocket):
             spoken = sum(turn["source"] == "voice" for turn in case["turns"])
             phrase = CRASH if not spoken and not case["turns"] else FIRE
             if role == "dispatcher" and command in ("join_conversation", "leave_conversation"):
-                if command == "join_conversation":
+                joined = command == "join_conversation"
+                if joined:
                     TALKING_DISPATCHERS.add(case["case_id"])
                     case["call_waiting"] = False
                 else:
                     TALKING_DISPATCHERS.discard(case["case_id"])
                     active = False
+                await ws.send_json({"type": "conversation", "joined": joined})
             elif command == "turn_start":
                 active = True
                 recorded.clear()
                 if role == "caller" and peer:
-                    await peer.send_json({"type": "partial", "text": phrase[:24]})
+                    await relay_voice(peer, {"type": "partial", "text": phrase[:24]})
             elif command == "turn_end" and active:
                 active = False
                 if role == "caller":
@@ -615,8 +642,7 @@ async def voice(ws: WebSocket):
                         if recorded:
                             media.setdefault(case["case_id"], {})["voice", str(turn["seq"])] = _pcm16_to_wav_bytes(recorded)
                         await ws.send_json({"type": "turn_saved"})
-                    if peer:
-                        await peer.send_json({"type": "final", "turn": turn})
+                    await relay_voice(peer, {"type": "final", "turn": turn})
     except (WebSocketDisconnect, RuntimeError):
         pass
     except (HTTPException, TypeError, ValueError, AttributeError) as error:

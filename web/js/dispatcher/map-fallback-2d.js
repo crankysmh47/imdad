@@ -1,5 +1,5 @@
 /**
- * 2D Leaflet fallback map for the Nida-Grid dispatcher workstation (Section E5 / D.3c).
+ * 2D Leaflet fallback map for the Imdad dispatcher workstation (Section E5 / D.3c).
  * Uses initBrandLeafletMap so the 2D fallback matches the exact muted cream/sage/water/tan
  * visual style of the original maps, with coordinate rulers, map markers and route rendering.
  */
@@ -7,7 +7,7 @@
 import { el, formatCoord, formatEta } from "../core/utils.js";
 import { icon, iconForCapability } from "../core/icons.js";
 import { createMapMotion } from "../core/map-motion.js";
-import { initBrandLeafletMap } from "../core/brand-map-2d.js";
+import { initBrandLeafletMap, showTwinCities } from "../core/brand-map-2d.js";
 
 export const DESK_CENTERS = {
   rawalpindi: { center: [73.067, 33.6247], zoom: 12.2 },
@@ -23,7 +23,7 @@ const TWIN_CITIES_BOUNDS = [
 export function createMarkerNode({ kind, unitId = "", capability = "ambulance", eta = null, status = "available", selected = false, recommended = false, callout = null, onClick = null, ripple = false, live = false }) {
   const wrap = el("button", {
     type: "button",
-    className: `ng-marker-btn ${selected || recommended ? "is-active-unit" : ""}`.trim(),
+    className: `imdad-marker-btn ${selected || recommended ? "is-active-unit" : ""}`.trim(),
     "aria-label": kind === "incident" ? `Incident ${callout?.place || ""}` : kind === "witness" ? "Witness location" : `Unit ${unitId}`,
     onClick: (evt) => {
       evt.stopPropagation();
@@ -33,18 +33,18 @@ export function createMarkerNode({ kind, unitId = "", capability = "ambulance", 
 
   if (kind === "incident") {
     wrap.append(
-      el("span", { className: `ng-pin-ripple r1 ${ripple ? "is-running" : ""}` }),
-      el("span", { className: ripple ? "ng-pin-core motion-pin-drop" : "ng-pin-core" })
+      el("span", { className: `imdad-pin-ripple r1 ${ripple ? "is-running" : ""}` }),
+      el("span", { className: ripple ? "imdad-pin-core motion-pin-drop" : "imdad-pin-core" })
     );
     if (callout) {
       const card = el(
         "div",
-        { className: "ng-callout" },
-        el("div", { className: "ng-callout-type" }, callout.typeLabel || "Incident"),
-        el("div", { className: "ng-callout-place" }, callout.place || formatCoord(callout.coords)),
+        { className: "imdad-callout" },
+        el("div", { className: "imdad-callout-type" }, callout.typeLabel || "Incident"),
+        el("div", { className: "imdad-callout-place" }, callout.place || formatCoord(callout.coords)),
         el(
           "div",
-          { className: "ng-callout-meta mono" },
+          { className: "imdad-callout-meta mono" },
           el("span", {}, formatCoord(callout.coords, 4)),
           callout.confidence != null ? el("span", {}, `${Math.round(callout.confidence * 100)}%`) : el("span", {}, callout.sourceLabel || "")
         )
@@ -52,20 +52,20 @@ export function createMarkerNode({ kind, unitId = "", capability = "ambulance", 
       wrap.appendChild(card);
     }
   } else if (kind === "witness") {
-    const badge = el("span", { className: "ng-unit-badge", style: "border-color:#163632;color:#163632;border-radius:50%;width:22px;height:22px;" }, icon("witness", { size: 13 }));
+    const badge = el("span", { className: "imdad-unit-badge", style: "border-color:#163632;color:#163632;border-radius:50%;width:22px;height:22px;" }, icon("witness", { size: 13 }));
     wrap.appendChild(badge);
   } else if (kind === "localPin") {
-    const badge = el("span", { className: "ng-unit-badge", style: "border-color:#CFA036;color:#132824;background:#F7EBCC;" }, icon("reticle", { size: 14 }));
+    const badge = el("span", { className: "imdad-unit-badge", style: "border-color:#CFA036;color:#132824;background:#F7EBCC;" }, icon("reticle", { size: 14 }));
     wrap.appendChild(badge);
   } else {
-    const cls = ["ng-unit-badge"];
+    const cls = ["imdad-unit-badge"];
     if (live) cls.push("is-live");
     else if (status === "busy") cls.push("is-busy");
     if (recommended) cls.push("is-recommended");
     if (selected) cls.push("is-selected");
     const etaStr = formatEta(eta);
     if (etaStr) {
-      wrap.appendChild(el("span", { className: "ng-unit-eta-tag" }, `${unitId} ${etaStr}`));
+      wrap.appendChild(el("span", { className: "imdad-unit-eta-tag" }, `${unitId} ${etaStr}`));
     }
     wrap.appendChild(el("span", { className: cls.join(" ") }, icon(iconForCapability(capability), { size: 14 })));
   }
@@ -189,26 +189,27 @@ export function createMapFallback2D({
   return {
     mode: "2d",
     renderData,
+    returnToArea: () => showTwinCities(map),
     stopMotion() { motion.stop(); map.stop(); },
     flyToDesk(desk) {
       const cfg = DESK_CENTERS[desk] || DESK_CENTERS.rawalpindi;
       if (!canAnimate()) {
         map.setView([cfg.center[1], cfg.center[0]], Math.round(cfg.zoom), { animate: false });
       } else {
-        map.flyTo([cfg.center[1], cfg.center[0]], Math.round(cfg.zoom), { duration: 0.7 });
+        map.flyTo([cfg.center[1], cfg.center[0]], Math.round(cfg.zoom), { duration: 0.24 });
       }
     },
     flyOverview() {
       const cfg = DESK_CENTERS.overview;
       if (!canAnimate()) map.setView([cfg.center[1], cfg.center[0]], 11, { animate: false });
-      else map.flyTo([cfg.center[1], cfg.center[0]], 11, { duration: 0.7 });
+      else map.flyTo([cfg.center[1], cfg.center[0]], 11, { duration: 0.24 });
     },
     flyLock(coords) {
       if (!Array.isArray(coords)) return;
       if (!canAnimate()) {
         map.setView([coords[1], coords[0]], 15, { animate: false });
       } else {
-        map.flyTo([coords[1], coords[0]], 15, { duration: 0.9 });
+        map.flyTo([coords[1], coords[0]], 15, { duration: 0.22 });
       }
     },
     fitIncidentAndUnit() {

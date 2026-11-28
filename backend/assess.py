@@ -223,7 +223,7 @@ def _load_local_hf(model_id: str):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    local_only = os.getenv("NIDA_HF_LOCAL_ONLY", "1") == "1"
+    local_only = os.getenv("IMDAD_HF_LOCAL_ONLY", "1") == "1"
     tok = AutoTokenizer.from_pretrained(model_id, local_files_only=local_only)
     if torch.cuda.is_available():
         mod = AutoModelForCausalLM.from_pretrained(
@@ -460,7 +460,7 @@ def _validate_and_map(raw: dict, caller_turns: list[dict], revision: int) -> dic
 
 def assess_turns(turns: list[dict], next_revision: int) -> dict | None:
     """Assess final caller turns using configured LLM (merged with safety rules) or deterministic rules."""
-    if os.getenv("NIDA_ANALYSIS_DISABLED") == "1":
+    if os.getenv("IMDAD_ANALYSIS_DISABLED") == "1":
         return None
     caller_turns = [t for t in turns if t.get("role") == "caller" and isinstance(t.get("text"), str) and t["text"].strip()]
     if not caller_turns:
