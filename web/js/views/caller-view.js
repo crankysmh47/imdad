@@ -32,6 +32,9 @@ import { renderShell } from "./shell.js";
 import { createAudioCapture } from "../audio/audio-capture.js";
 import { createAudioPlayback } from "../audio/audio-playback.js";
 import { createVoiceClient } from "../audio/voice-client.js";
+import { sendVoiceNote, waveFile } from "../audio/recorded-note.js";
+import { liveLocation } from "../core/live-location.js";
+import { icon } from "../core/icons.js";
 
 const SAMPLE_FAIZABAD_TEXT = "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔";
 const SAMPLE_FAIZABAD_PIN = [73.08694, 33.66444];
@@ -47,7 +50,7 @@ export function mountCallerView(container, routeInfo = {}) {
   let pollTimer = null;
 
   // Intake form state
-  let reportMethod = "choose"; // choose | voice_msg | talk
+  let reportMethod = null;
   let incidentType = "crash";
   let desk = "rawalpindi";
   let manualDeskOverride = false;
@@ -59,6 +62,7 @@ export function mountCallerView(container, routeInfo = {}) {
 
   // Voice / Tracker state
   let activeCaseView = null;
+  let trackerKey = "";
   let voiceConnected = false;
   let voiceListening = false;
   let voiceStatusMsg = "";
@@ -72,6 +76,8 @@ export function mountCallerView(container, routeInfo = {}) {
   const voiceEvents = new AbortController();
 
   const capture = createAudioCapture();
+  const noteCapture = createAudioCapture();
+  let noteChunks, noteUrl, noteTimer, noteTicket, noteStarting = false, noteRecording = false;
   const playback = createAudioPlayback();
   let completeVoiceConnect = null;
 
@@ -107,6 +113,83 @@ export function mountCallerView(container, routeInfo = {}) {
     history.replaceState(null, "", url);
   }
   const callerSession = () => getState().sessions.tracking || getState().sessions.caller;
+  let gpsState = "off";
+  let gpsButton, gpsLabel, recordButton, pendingPin;
+  const gps = liveLocation({
+    getTarget() {
+      const sess = callerSession();
+      if (!sess || sess.isTracking || ["closed", "referred"].includes(activeCaseView?.status)) return null;
+      return { path: "/cases/" + encodeURIComponent(sess.case_id) + "/location", token: sess.token };
+    },
+    onState(state) {
+      gpsState = state;
+      syncGps();
+    },
+    onPoint(point) {
+      witnessPin = point;
+      if (!trackerMountEl) syncIntakeMapMarkers();
+    },
+    onError: (message) => pushToast({ message, tone: "rust" }),
+  });
+
+  function syncGps() {
+    if (!gpsButton) return;
+    gpsButton.setAttribute("aria-pressed", String(gpsState !== "off"));
+    gpsButton.lastChild.textContent = t(gpsState === "off" ? "gpsShare" : "gpsStop");
+    gpsLabel.textContent = t(({ off: "gpsOptional", waiting: "gpsWaiting", ready: "gpsReady", live: "gpsLive", paused: "gpsPaused" })[gpsState]);
+  }
+
+  function locationControl() {
+    gpsButton = el("button", {
+      type: "button", className: "btn live-gps-button",
+      onClick: () => gps.enabled ? gps.stop() : gps.start(),
+    }, icon("witness", { size: 20 }), el("span", {}));
+    gpsLabel = el("p", { className: "field-hint", role: "status" });
+    syncGps();
+    return el("div", { className: "live-gps-control" }, gpsButton, gpsLabel);
+  }
+
+  function clearNote() {
+    clearTimeout(noteTimer);
+    noteCapture.stop();
+    noteRecording = false;
+    if (noteUrl) URL.revokeObjectURL(noteUrl);
+    noteChunks = noteUrl = noteTicket = null;
+    voiceStatusMsg = "";
+  }
+
+  function stopNote() {
+    clearTimeout(noteTimer);
+    noteCapture.stop();
+    noteRecording = false;
+    if (noteChunks?.some((chunk) => chunk.byteLength)) noteUrl = URL.createObjectURL(waveFile(noteChunks));
+    else voiceStatusMsg = t("voiceNoteEmpty");
+    syncVoiceInlineUi();
+  }
+
+  async function recordNote() {
+    if (noteRecording) return stopNote();
+    if (noteStarting || submitting) return;
+    clearNote();
+    noteStarting = true;
+    const chunks = [];
+    noteChunks = chunks;
+    try {
+      await noteCapture.start((chunk) => chunks.push(chunk));
+      if (destroyed || reportMethod !== "voice_msg" || noteChunks !== chunks) {
+        noteCapture.stop();
+        return;
+      }
+      noteRecording = true;
+      noteTimer = setTimeout(stopNote, 40000);
+    } catch (error) {
+      if (!destroyed && noteChunks === chunks)
+        voiceStatusMsg = error.code === "denied" ? t("voiceErrDenied") : t("voiceErrNoDevice");
+    } finally {
+      noteStarting = false;
+      if (!destroyed) syncVoiceInlineUi();
+    }
+  }
 
   let trackerMountEl = null;
   let mapCityEl = null;
@@ -193,7 +276,7 @@ export function mountCallerView(container, routeInfo = {}) {
       const { data } = await api.createCase({
         desk,
         pin: scenePin,
-        witness_pin: witnessPin,
+        witness_pin: null,
       });
       if (destroyed) return;
       sess = { case_id: data.case_id, token: data.caller_token, isTracking: false };
@@ -286,7 +369,10 @@ export function mountCallerView(container, routeInfo = {}) {
   }, releaseOptions);
   window.addEventListener("blur", stopCallerPtt, releaseOptions);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stopCallerPtt();
+    if (document.hidden) {
+      stopCallerPtt();
+      if (noteRecording) stopNote();
+    }
   }, releaseOptions);
 
   const voiceHoldEvents = (timerEl = null) => ({
@@ -298,13 +384,26 @@ export function mountCallerView(container, routeInfo = {}) {
   });
 
   function syncVoiceInlineUi() {
+    if (recordButton) {
+      recordButton.disabled = noteStarting || submitting;
+      recordButton.lastChild.textContent = t(noteRecording ? "voiceStopNote" : noteUrl ? "voiceRecordAgain" : "voiceRecordNote");
+    }
     if (voiceUiMount) renderInlineVoicePanel(voiceUiMount);
     if (trackerMountEl) renderTrackerSection();
   }
 
   function renderInlineVoicePanel(mountEl) {
     clearNode(mountEl);
-    if (reportMethod === "choose") return;
+    if (!reportMethod || reportMethod === "choose") return;
+    if (reportMethod === "voice_msg") {
+      appendNodes(mountEl,
+        el("p", { className: "field-hint", role: "status" },
+          voiceStatusMsg || t(noteRecording ? "voiceMsgRecording" : noteUrl ? "voiceNotePreview" : "voiceNoteHint")),
+        noteUrl ? el("audio", { controls: true, src: noteUrl, "aria-label": t("voiceNotePreview") }) : null,
+        noteUrl ? el("button", { type: "submit", className: "btn btn-amber", disabled: submitting }, t("voiceSendNote")) : null
+      );
+      return;
+    }
 
     const timerSpan = el("span", { className: "mono", dataset: { voiceTimer: "" }, style: "font-size:0.8125rem;color:var(--ink-2);" }, voiceTimerStart ? formatElapsed(voiceTimerStart) : "00:00");
     const holdBtn = el(
@@ -413,6 +512,7 @@ export function mountCallerView(container, routeInfo = {}) {
             style: "width:fit-content;",
             onClick: () => {
               incidentType = "crash";
+              setMethod("choose");
               selectTile("crash");
               detailsText = SAMPLE_FAIZABAD_TEXT;
               textInput.value = detailsText;
@@ -443,39 +543,51 @@ export function mountCallerView(container, routeInfo = {}) {
 
     const setMethod = (nextMethod) => {
       stopCallerPtt();
+      if (submitting || noteStarting) return;
+      if (nextMethod !== reportMethod && reportMethod === "voice_msg") clearNote();
       reportMethod = nextMethod;
-      Object.entries(methodBtns).forEach(([k, b]) => b.setAttribute("aria-selected", k === nextMethod ? "true" : "false"));
+      Object.entries(methodBtns).forEach(([k, b]) => b.setAttribute("aria-pressed", String(k === nextMethod)));
       chooseSection.classList.toggle("hidden", nextMethod !== "choose");
-      voiceUiMount.classList.toggle("hidden", nextMethod === "choose");
+      voiceUiMount.classList.toggle("hidden", nextMethod !== "voice_msg");
+      submitBtn.classList.toggle("hidden", nextMethod !== "choose");
       renderInlineVoicePanel(voiceUiMount);
-      if (nextMethod === "talk") {
-        ensureCallerVoiceSocket().catch((error) => {
-          voiceStatusMsg = error.message;
-          syncVoiceInlineUi();
-        });
-      }
     };
 
     const methodSeg = el(
       "div",
-      { className: "seg-group", role: "tablist", "aria-label": t("reportMethodLabel") },
+      { className: "intake-contact", role: "group", "aria-label": t("reportMethodLabel") },
       ...[
-        ["choose", t("methodChoose")],
-        ["voice_msg", t("methodVoiceMsg")],
-        ["talk", t("methodTalkRescue")],
-      ].map(([id, label]) => {
+        ["voice_msg", "mic"],
+        ["talk", "phone"],
+      ].map(([id, symbol]) => {
         const b = el(
           "button",
           {
             type: "button",
-            role: "tab",
-            className: "seg-btn",
-            "aria-selected": reportMethod === id ? "true" : "false",
-            onClick: () => setMethod(id),
+            className: "btn " + (id === "voice_msg" ? "btn-green" : ""),
+            "aria-pressed": String(reportMethod === id),
+            onClick: async () => {
+              if (submitting || noteStarting) return;
+              setMethod(id);
+              if (id === "voice_msg") return recordNote();
+              submitting = true;
+              b.disabled = true;
+              try {
+                await ensureCallerVoiceSocket();
+                if (!destroyed) renderTrackerShell();
+              } catch (error) {
+                if (!destroyed) pushToast({ message: error.message, tone: "rust" });
+              } finally {
+                submitting = false;
+                b.disabled = false;
+              }
+            },
           },
-          label
+          icon(symbol, { size: 28 }),
+          el("span", {}, t(id === "voice_msg" ? "voiceRecordNote" : "voiceCallApp"))
         );
         methodBtns[id] = b;
+        if (id === "voice_msg") recordButton = b;
         return b;
       })
     );
@@ -560,32 +672,6 @@ export function mountCallerView(container, routeInfo = {}) {
       })
     );
 
-    const witnessLabelEl = el("span", {}, witnessPin ? `${t("witnessLabel")} (${formatCoord(witnessPin, 4)})` : t("witnessLabel"));
-    const shareWitnessBtn = el(
-      "button",
-      {
-        type: "button",
-        className: "underlined-action",
-        onClick: () => {
-          if (!navigator.geolocation) {
-            pushToast({ message: "Geolocation unavailable. Tap the map to place a scene pin.", tone: "neutral" });
-            return;
-          }
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              witnessPin = [Number(pos.coords.longitude.toFixed(5)), Number(pos.coords.latitude.toFixed(5))];
-              witnessLabelEl.textContent = `${t("witnessLabel")} (${formatCoord(witnessPin, 4)})`;
-              syncIntakeMapMarkers();
-              pushToast({ message: "Witness location added.", tone: "neutral" });
-            },
-            () => pushToast({ message: "Location permission denied. You can still submit without witness coordinates.", tone: "neutral" }),
-            { timeout: 6000 }
-          );
-        },
-      },
-      t("shareLocation")
-    );
-
     const errBanner = el("div", { className: `notice notice-rust ${formError ? "" : "hidden"}`, role: "alert" }, formError);
     const submitBtn = el("button", { type: "submit", className: "btn btn-amber", style: "width:100%;", disabled: submitting }, submitting ? t("submitting") : t("sendReport"));
 
@@ -599,23 +685,35 @@ export function mountCallerView(container, routeInfo = {}) {
           formError = "";
           errBanner.classList.add("hidden");
 
-          // If voice session already created the case, update its pin if changed and open tracker
-          const existingSess = getState().sessions.caller;
-          if (existingSess && existingSess.case_id && existingSess.token && reportMethod !== "choose") {
-            if (scenePin) {
-              try {
-                await api.caseAction(existingSess.case_id, existingSess.token, {
-                  action: "set_pin",
-                  pin: scenePin,
-                  witness_pin: witnessPin,
-                });
-              } catch {
-                // ignore if already locked
+          if (reportMethod === "voice_msg") {
+            if (!noteUrl) return;
+            submitting = true;
+            voiceStatusMsg = t("submitting");
+            syncVoiceInlineUi();
+            try {
+              if (!noteTicket) {
+                const { data } = await api.createCase({ desk, pin: scenePin });
+                noteTicket = { case_id: data.case_id, token: data.caller_token, intake: "voice_msg" };
               }
+              if (destroyed) return;
+              await sendVoiceNote(noteTicket.case_id, noteTicket.token, noteChunks, voiceEvents.signal, () => {
+                voiceStatusMsg = t("voiceTranscribing");
+                syncVoiceInlineUi();
+              });
+              if (!destroyed) {
+                setSession("caller", noteTicket);
+                renderTrackerShell();
+                clearNote();
+              }
+            } catch (error) {
+              if (!destroyed) voiceStatusMsg = error.message;
+            } finally {
+              submitting = false;
+              if (!destroyed) syncVoiceInlineUi();
             }
-            renderTrackerShell();
             return;
           }
+          if (reportMethod !== "choose") return;
 
           const cleanText = detailsText.trim();
           if (!scenePin && !cleanText) {
@@ -639,7 +737,7 @@ export function mountCallerView(container, routeInfo = {}) {
                 : "Incident reported";
           }
 
-          const request = { desk, pin: scenePin, witness_pin: witnessPin, text: finalText };
+          const request = { desk, pin: scenePin, text: finalText };
           if (reportMethod === "choose" && navigator.onLine === false) {
             safeJsonSet("ng.outbox", request, "sessionStorage");
             errBanner.textContent = "Saved on this device. The training report will be sent when you reconnect.";
@@ -669,9 +767,11 @@ export function mountCallerView(container, routeInfo = {}) {
         },
       },
       errBanner,
-      el("div", { className: "field" }, el("span", { className: "field-label" }, t("reportMethodLabel")), methodSeg),
-      chooseSection,
+      methodSeg,
       voiceUiMount,
+      locationControl(),
+      el("button", { type: "button", className: "underlined-action manual-report-link", onClick: () => setMethod(reportMethod === "choose" ? null : "choose") }, t("voiceWriteInstead")),
+      chooseSection,
       el(
         "div",
         { className: "field" },
@@ -679,7 +779,6 @@ export function mountCallerView(container, routeInfo = {}) {
         deskSeg,
         el("span", { className: "field-hint" }, t("deskAutoHint"))
       ),
-      el("div", { className: "witness-row" }, witnessLabelEl, shareWitnessBtn),
       submitBtn,
       el("p", { className: "emergency-quiet-line" }, `${t("emergencyPrefix")} `, el("a", { href: "tel:1122", className: "underlined-action" }, t("call1122")))
     );
@@ -698,7 +797,7 @@ export function mountCallerView(container, routeInfo = {}) {
       "main",
       { className: "page-container", id: "main-content", tabindex: "-1" },
       pageHead,
-      el("div", { className: "intake-grid" }, leftCol, formCol)
+      el("div", { className: "intake-grid intake-contact-grid" }, formCol, leftCol)
     );
 
     container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
@@ -726,6 +825,7 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   function renderTrackerShell() {
+    trackerKey = "";
     voiceUiMount = null;
     teardownShellAndMap();
     clearNode(container);
@@ -781,6 +881,14 @@ export function mountCallerView(container, routeInfo = {}) {
       interactive: true,
     });
     routeGroup = window.L.layerGroup().addTo(brandMapHandle.map);
+    brandMapHandle.map.on("click", ({ latlng }) => {
+      const sess = callerSession();
+      if (!sess || sess.isTracking || !activeCaseView || activeCaseView.assignments?.length ||
+        ["closed", "referred"].includes(activeCaseView.status)) return;
+      pendingPin = [latlng.lng, latlng.lat];
+      renderTrackerSection();
+      updateTrackerMap(activeCaseView);
+    });
 
     pollTracker();
     cleanupPoll();
@@ -793,7 +901,12 @@ export function mountCallerView(container, routeInfo = {}) {
     try {
       const { data } = await api.getCase(sess.case_id, sess.token);
       if (destroyed || callerSession() !== sess) return;
+      const nextKey = JSON.stringify(data);
+      if (trackerKey === nextKey) return;
+      trackerKey = nextKey;
       activeCaseView = data;
+      if (data.assignments?.length || ["closed", "referred"].includes(data.status)) pendingPin = null;
+      if (["closed", "referred"].includes(data.status) && gps.enabled) gps.stop(false);
       renderTrackerSection();
       updateTrackerMap(data);
     } catch (err) {
@@ -829,21 +942,27 @@ export function mountCallerView(container, routeInfo = {}) {
     if (!brandMapHandle || !window.L || !cv || !routeGroup) return;
     routeGroup.clearLayers();
     if (mapCityEl) mapCityEl.textContent = (cv.desk || "rawalpindi").toUpperCase();
-    if (legendCoordEl) legendCoordEl.textContent = cv.pin ? formatCoord(cv.pin, 5) : "--";
+    const pin = pendingPin || cv.pin;
+    if (legendCoordEl) legendCoordEl.textContent = pin ? formatCoord(pin, 5) : "--";
 
     const pts = [];
-    if (Array.isArray(cv.pin)) {
-      window.L.marker([cv.pin[1], cv.pin[0]], { icon: makeBrandPinIcon("scene") }).addTo(routeGroup);
-      pts.push([cv.pin[1], cv.pin[0]]);
+    if (Array.isArray(pin)) {
+      const label = t(cv.spoken_scene && !cv.pin_confirmed && !pendingPin ? "voiceSuggestedPin" : "legendScene");
+      window.L.marker([pin[1], pin[0]], { icon: makeBrandPinIcon("scene"), title: label, zIndexOffset: 100 }).addTo(routeGroup);
+      pts.push([pin[1], pin[0]]);
     }
-    if (Array.isArray(cv.witness_pin)) {
-      window.L.marker([cv.witness_pin[1], cv.witness_pin[0]], { icon: makeBrandPinIcon("witness") }).addTo(routeGroup);
-      pts.push([cv.witness_pin[1], cv.witness_pin[0]]);
+    const witness = cv.caller_gps?.point || cv.witness_pin;
+    if (Array.isArray(witness)) {
+      window.L.marker([witness[1], witness[0]], { icon: makeBrandPinIcon("witness"), title: t(cv.caller_gps ? "gpsLive" : "witnessLabel") }).addTo(routeGroup);
+      pts.push([witness[1], witness[0]]);
     }
     for (const a of cv.assignments || []) {
-      if (Array.isArray(a.start)) {
-        window.L.circleMarker([a.start[1], a.start[0]], { radius: 6, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 }).addTo(routeGroup);
-        pts.push([a.start[1], a.start[0]]);
+      const point = a.crew_gps?.point || (["arrived", "cleared"].includes(a.status) ? a.pin : a.start);
+      if (Array.isArray(point)) {
+        const label = a.crew_gps ? t("gpsCrewLive") : t(["arrived", "cleared"].includes(a.status) ? "crewArrive" : "gpsCrewStart");
+        const marker = window.L.circleMarker([point[1], point[0]], { radius: a.crew_gps ? 9 : 6, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 }).addTo(routeGroup);
+        marker.bindTooltip(document.createTextNode(a.unit_id + " · " + label));
+        pts.push([point[1], point[0]]);
       }
       const route = assignmentRoute(a);
       if (route) {
@@ -873,6 +992,8 @@ export function mountCallerView(container, routeInfo = {}) {
 
     appendNodes(
       trackerMountEl,
+      sess?.intake === "voice_msg" ? el("div", { className: "notice notice-safe voice-receipt" },
+        el("strong", {}, t("voiceReceipt")), el("p", {}, t("voiceReceiptDetail"))) : null,
       el(
         "div",
         { style: "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;" },
@@ -901,7 +1022,7 @@ export function mountCallerView(container, routeInfo = {}) {
         { className: "tracker-steps", role: "list", "aria-label": "Case progress" },
         ...TIMELINE_STEPS.map((stKey, idx) => {
           const cls = idx < stepIdx ? "tracker-step is-done" : idx === stepIdx ? "tracker-step is-current" : "tracker-step";
-          return el("div", { className: cls, role: "listitem" }, tStatus(stKey));
+          return el("div", { className: cls, role: "listitem", "aria-current": idx === stepIdx ? "step" : null }, tStatus(stKey));
         })
       ),
       el(
@@ -911,6 +1032,21 @@ export function mountCallerView(container, routeInfo = {}) {
         el("span", {}, "Updated: ", bdiMono(formatTimestamp(cv.updated_at)))
       )
     );
+    if (!sess?.isTracking && !cv.assignments?.length && !["closed", "referred"].includes(cv.status)) {
+      if (cv.spoken_scene && !cv.pin_confirmed) trackerMountEl.appendChild(el("p", { className: "field-hint" }, t("voiceSuggestedPin")));
+      if (pendingPin) trackerMountEl.appendChild(el("button", {
+        type: "button", className: "btn",
+        onClick: async () => {
+          try {
+            await api.caseAction(sess.case_id, sess.token, { action: "set_pin", pin: pendingPin });
+            pendingPin = null;
+            await pollTracker();
+          } catch (error) {
+            pushToast({ message: error.message, tone: "rust" });
+          }
+        },
+      }, t("voiceSavePin")));
+    }
 
     // Assigned units
     const unitsBox = el("div", { className: "field" }, el("span", { className: "field-label" }, t("assignedUnits")));
@@ -926,7 +1062,9 @@ export function mountCallerView(container, routeInfo = {}) {
               "div",
               {},
               el("strong", {}, bdiMono(a.unit_id), ` (${a.capability})`),
-              el("div", { className: "field-hint" }, `${formatEta(a.eta_seconds) || t("etaUnavailable")} · ${a.source === "fixture" ? t("routeSimulatedLabel") : a.source}`)
+              el("div", { className: "field-hint" }, a.crew_gps
+                ? `${t("gpsCrewLive")} · ${formatTimestamp(a.crew_gps.at)}`
+                : `${formatEta(a.eta_seconds) || t("etaUnavailable")} · ${a.source === "fixture" ? t("routeSimulatedLabel") : a.source}`)
             ),
             el("span", { className: a.status === "declined" ? "status-chip status-chip-rust" : "status-chip" }, tStatus(a.status))
           )
@@ -983,6 +1121,7 @@ export function mountCallerView(container, routeInfo = {}) {
 
     // Two-way voice control for primary caller (not tracking links)
     if (!sess?.isTracking) {
+      if (!["closed", "referred"].includes(cv.status)) trackerMountEl.appendChild(locationControl());
       const pttBtn = el(
         "button",
         {
@@ -1031,11 +1170,14 @@ export function mountCallerView(container, routeInfo = {}) {
 
   function resetReport() {
     const tracking = callerSession()?.isTracking;
+    gps.stop();
+    clearNote();
+    pendingPin = null;
     stopCallerPtt();
     voiceClient.disconnect();
     setSession(tracking ? "tracking" : "caller", null);
     activeCaseView = null;
-    reportMethod = "choose";
+    reportMethod = null;
     incidentType = "crash";
     desk = "rawalpindi";
     manualDeskOverride = false;
@@ -1062,6 +1204,8 @@ export function mountCallerView(container, routeInfo = {}) {
   return {
     destroy() {
       destroyed = true;
+      gps.stop();
+      clearNote();
       voiceEvents.abort();
       stopCallerPtt();
       completeVoiceConnect?.(new Error(t("voiceErrSocket")));

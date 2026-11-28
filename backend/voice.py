@@ -241,7 +241,8 @@ async def handle_voice(ws: WebSocket) -> None:
             raw_text = message.get("text")
             if raw_text is None:
                 continue
-            cmd = json.loads(raw_text).get("type")
+            control = json.loads(raw_text)
+            cmd = control.get("type")
             if cmd == "turn_start":
                 active = True
                 pcm_buffer.clear()
@@ -258,13 +259,25 @@ async def handle_voice(ws: WebSocket) -> None:
                 partial_task = None
                 turn_end_ms = max(turn_start_ms, int(time.monotonic() * 1000) - call_start_ms)
                 if role == "caller":
+                    receipt = control.get("receipt") is True
+                    if receipt:
+                        await ws.send_json({"type": "turn_received"})
                     with db_conn() as conn:
+                        saved = receipt and conn.execute(
+                            """SELECT 1 FROM events WHERE case_id = ? AND type = 'final_turn'
+                            AND json_extract(detail_json, '$.recorded_note') = 1 LIMIT 1""",
+                            (case_id,),
+                        ).fetchone()
                         prior_count = int(
                             conn.execute(
                                 "SELECT COUNT(*) FROM turns WHERE case_id = ?",
                                 (case_id,),
                             ).fetchone()[0]
                         )
+                    if saved:
+                        pcm_buffer.clear()
+                        await ws.send_json({"type": "turn_saved"})
+                        continue
                     try:
                         transcript = await asyncio.to_thread(
                             transcribe_pcm_16k, bytes(pcm_buffer), prior_count, False
@@ -277,8 +290,6 @@ async def handle_voice(ws: WebSocket) -> None:
                         })
                         continue
                     if transcript:
-                        if not last_partial_text and peer is not None:
-                            await peer.send_json({"type": "partial", "text": transcript[:24]})
                         with db_conn() as conn:
                             turn = add_turn_tx(
                                 conn,
@@ -289,9 +300,16 @@ async def handle_voice(ws: WebSocket) -> None:
                                 start_ms=turn_start_ms,
                                 end_ms=turn_end_ms,
                                 assess_fn=assess_turns,
+                                recorded_note=receipt,
                             )
+                        if receipt:
+                            await ws.send_json({"type": "turn_saved"})
+                        if not last_partial_text and peer is not None:
+                            await peer.send_json({"type": "partial", "text": transcript[:24]})
                         if peer is not None:
                             await peer.send_json({"type": "final", "turn": turn})
+                    elif receipt:
+                        await ws.send_json({"type": "error", "detail": "No speech was recognized. Record again or write a report."})
                 pcm_buffer.clear()
     except (WebSocketDisconnect, RuntimeError):
         pass

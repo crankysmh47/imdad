@@ -168,6 +168,37 @@ html[dir="rtl"] .landing-block-title {
   border-top: 2px solid var(--rule-thick);
   padding-top: 16px;
 }
+.intake-contact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.intake-contact .btn {
+  min-height: 88px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  text-align: center;
+}
+.live-gps-button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.live-gps-control p,
+.voice-receipt p {
+  margin: 4px 0 0;
+}
+.manual-report-link {
+  align-self: start;
+}
+.voice-inline-box audio {
+  width: 100%;
+}
+@media (min-width: 901px) {
+  .intake-contact-grid > .intake-form-col { grid-column: 2; grid-row: 1; }
+  .intake-contact-grid > :last-child { grid-column: 1; grid-row: 1; }
+}
 
 .witness-row {
   display: flex;
