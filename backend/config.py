@@ -1,0 +1,103 @@
+"""Environment loading and automatic LLM/ASR provider resolution."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+PROVIDER_USER_AGENT = "Nida-Grid/1.0"
+_ENV_LOADED = False
+
+
+def load_env_once() -> None:
+    """Populate os.environ from repo .env without overriding existing env vars."""
+    global _ENV_LOADED
+    if _ENV_LOADED:
+        return
+    _ENV_LOADED = True
+    env_path = ROOT_DIR / ".env"
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+def _has_pkg(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
+def resolve_llm_mode() -> tuple[str, str, str, str]:
+    """Return (provider, base_url, model, api_key) for incident assessment."""
+    load_env_once()
+    explicit = os.getenv("NIDA_LLM_PROVIDER", "auto").strip().lower()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    compat_key = os.getenv("NIDA_LLM_API_KEY", "").strip()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+    if explicit in ("stub", "none", "off"):
+        return ("stub", "", "", "")
+    if explicit == "groq" or (explicit == "auto" and groq_key):
+        if groq_key:
+            return (
+                "openai_compat",
+                "https://api.groq.com/openai/v1",
+                os.getenv("NIDA_LLM_MODEL", "openai/gpt-oss-120b"),
+                groq_key,
+            )
+    if explicit == "openai_compat" or (explicit == "auto" and compat_key):
+        if compat_key:
+            return (
+                "openai_compat",
+                os.getenv("NIDA_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
+                os.getenv("NIDA_LLM_MODEL", "gpt-4o-mini"),
+                compat_key,
+            )
+    if explicit == "gemini" or (explicit == "auto" and gemini_key):
+        if gemini_key:
+            return ("gemini", "", os.getenv("NIDA_GEMINI_MODEL", "gemini-2.5-flash"), gemini_key)
+    if explicit == "local_hf" or (explicit == "auto" and _has_pkg("transformers") and _has_pkg("torch")):
+        return ("local_hf", "", os.getenv("NIDA_LOCAL_LLM_MODEL", "Qwen/Qwen2.5-Coder-1.5B-Instruct"), "")
+    return ("stub", "", "", "")
+
+
+def resolve_asr_mode() -> tuple[str, str, str, str]:
+    """Return (provider, base_url, model, api_key) for Urdu speech recognition."""
+    load_env_once()
+    explicit = os.getenv("NIDA_ASR_PROVIDER", "auto").strip().lower()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    compat_key = (os.getenv("NIDA_ASR_API_KEY") or os.getenv("NIDA_LLM_API_KEY") or "").strip()
+    google_key = os.getenv("NIDA_GOOGLE_SPEECH_KEY", "").strip()
+
+    if explicit in ("stub", "none", "off"):
+        return ("stub", "", "", "")
+    if explicit == "groq" or (explicit == "auto" and groq_key):
+        if groq_key:
+            return (
+                "openai_compat",
+                "https://api.groq.com/openai/v1",
+                os.getenv("NIDA_ASR_MODEL", "whisper-large-v3"),
+                groq_key,
+            )
+    if explicit == "openai_compat" or (explicit == "auto" and compat_key):
+        if compat_key:
+            return (
+                "openai_compat",
+                os.getenv("NIDA_ASR_BASE_URL", "https://api.openai.com/v1").rstrip("/"),
+                os.getenv("NIDA_ASR_MODEL", "whisper-1"),
+                compat_key,
+            )
+    if explicit == "google" or (explicit == "auto" and google_key):
+        if google_key:
+            return ("google", "", os.getenv("NIDA_GOOGLE_SPEECH_MODEL", "latest_short"), google_key)
+    if explicit == "faster_whisper" or (explicit == "auto" and _has_pkg("faster_whisper")):
+        return ("faster_whisper", "", os.getenv("NIDA_WHISPER_MODEL", "small"), "")
+    return ("stub", "", "", "")
