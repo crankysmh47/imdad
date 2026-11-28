@@ -54,6 +54,8 @@ export function createAnalysisPane({
   let showManualPinForm = false;
   let sendingDispatch = false;
   let currentTimerNode = null;
+  let lastWrittenSeq = 0;
+  let lastUnitSelection = null;
   let currentCreatedAt = null;
 
   const headTitle = el("h2", { className: "section-heading" }, t("analysisTitle"));
@@ -87,6 +89,7 @@ export function createAnalysisPane({
     currentTimerNode = null;
     currentCreatedAt = caseView?.created_at || null;
 
+    if (!sameCase) { lastWrittenSeq = 0; lastUnitSelection = null; }
     if (!caseView) {
       headBadge.classList.add("hidden");
       closeBtn.classList.add("hidden");
@@ -370,10 +373,14 @@ export function createAnalysisPane({
     if (writtenUpdates.length) {
       scroll.append(el("section", {className: "analysis-section", "aria-label": t("writtenUpdates")},
         el("h3", {className: "section-heading"}, t("writtenUpdates")),
-        ...writtenUpdates.slice(-5).reverse().map((turn) => el("div", {className: "notice"},
+        ...writtenUpdates.slice(-5).reverse().map((turn) => el("div", {
+          className: sameCase && turn.seq > lastWrittenSeq ? "notice motion-new-update" : "notice",
+        },
           turn.seq > (assessment?.through_seq || 0) ? el("strong", {}, t("unreviewedUpdate")) : null,
           el("p", {dir: "auto"}, turn.text)))));
     }
+
+    lastWrittenSeq = writtenUpdates.at(-1)?.seq ?? 0;
 
     // 3. Linked evidence quotes
     const evidence = assessment?.evidence || [];
@@ -420,6 +427,9 @@ export function createAnalysisPane({
       candidates.some((c) => c.unit_id === selectedUnitId) ? selectedUnitId : recommendedUnit?.unit_id || null;
     const selectedUnit = candidates.find((c) => c.unit_id === effectiveSelectedId) || null;
 
+    const changedSelection = sameCase && effectiveSelectedId !== lastUnitSelection;
+    lastUnitSelection = effectiveSelectedId;
+
     const needsManualReason =
       !assessment ||
       assessment.revision == null ||
@@ -447,7 +457,7 @@ export function createAnalysisPane({
             "button",
             {
               type: "button",
-              className: "unit-row",
+              className: isSel && changedSelection ? "unit-row motion-unit-pick" : "unit-row",
               "aria-pressed": isSel ? "true" : "false",
               onClick: () => onSelectUnit(unit.unit_id),
             },

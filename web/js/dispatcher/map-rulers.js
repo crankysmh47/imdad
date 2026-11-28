@@ -18,7 +18,7 @@ export function createMapChrome({
   // Top-left HUD (locating chip + subtle fallback/DEM notices + aria-live)
   const locatingLive = el("div", { className: "sr-only", "aria-live": "polite", "aria-atomic": "true" });
   const locatingChip = el("div", { className: "map-status-chip is-locating hidden" });
-  const noticeChip = el("div", { className: "map-status-chip hidden" });
+  const noticeChip = el("div", { className: "map-status-chip motion-status-in hidden", role: "status" });
   const hudTop = el("div", { className: "map-hud-top" }, locatingLive, locatingChip, noticeChip);
 
   // Right custom map control cluster

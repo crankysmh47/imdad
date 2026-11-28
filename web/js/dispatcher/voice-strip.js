@@ -150,9 +150,11 @@ export function createVoiceStrip({
     onKeydown: (evt) => { if (["Enter", " "].includes(evt.key)) { evt.preventDefault(); if (!evt.repeat) void startTalking(); } },
     onKeyup: (evt) => { if (["Enter", " "].includes(evt.key)) stopTalking(); },
   }, t("voiceHold"));
-  const conversationControls = el("div", { className: "crew-actions" }, joinButton, talkButton);
+  const conversationControls = el("div", { className: "crew-actions voice-conversation" }, joinButton, talkButton);
   function syncConversation() {
     conversationControls.classList.toggle("hidden", !activeCaseId);
+    root.dataset.joined = String(joined);
+    joinButton.dataset.waiting = String(callWaiting && !joined && wsClient.isReady());
     talkButton.classList.toggle("hidden", !joined);
     talkButton.disabled = !wsClient.isReady();
     joinButton.textContent = wsClient.isReady() ? t(joined ? "voiceLeave" : callWaiting ? "answerCall" : "joinConversation") : t("voiceRetry");

@@ -1,7 +1,7 @@
 /**
  * Shared muted brand Leaflet 2D map initializer for Landing, Civilian, Crew, and 2D Fallback.
  * Renders the cream/sage/blue-grey/tan OpenFreeMap vector look via @maplibre/maplibre-gl-leaflet
- * when WebGL is available, falling back automatically to warm-muted Carto/OSM raster tiles.
+ * when WebGL is available, with the bundled Twin Cities atlas as a fallback.
  * Guards teardown and pending timers strictly so fast route transitions produce zero Leaflet errors.
  */
 
@@ -88,8 +88,6 @@ export function initBrandLeafletMap(
     attributionControl = true,
     interactive = true,
     maxBounds = null,
-    localAtlas = false,
-    useVector = true,
   } = {}
 ) {
   const L = window.L;
@@ -128,44 +126,29 @@ export function initBrandLeafletMap(
     L.control.scale({ imperial: false, metric: true, position: "bottomleft" }).addTo(map);
   }
 
-  if (localAtlas) map.createPane("localAtlas").style.zIndex = "350";
-  const atlas = localAtlas ? L.imageOverlay("/maps/twincities-low.webp", [
+  map.createPane("localAtlas").style.zIndex = "350";
+  const atlas = L.imageOverlay("/maps/twincities-low.webp", [
     [33.54139, 72.90527], [33.79741, 73.25684],
   ], {
     interactive: false,
     pane: "localAtlas",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> &middot; <a href="/maps/CREDITS.md">Bundled atlas</a>',
-  }).addTo(map) : null;
+  }).addTo(map);
   const showAtlas = (show) => {
-    if (!atlas || destroyed || show === map.hasLayer(atlas)) return;
+    if (destroyed || show === map.hasLayer(atlas)) return;
     if (show) atlas.addTo(map);
     else map.removeLayer(atlas);
   };
 
-  const attachRasterFallback = () => {
-    if (destroyed || !map._container) return;
-    if (baseLayer && map.hasLayer(baseLayer)) {
-      try {
-        map.removeLayer(baseLayer);
-      } catch {
-        // ignore
-      }
-    }
-    containerEl.classList.add("brand-raster-muted");
-    const raster = L.tileLayer("https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> &middot; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
-    });
-    if (atlas) {
-      let failedTile = false;
-      raster.on("loading", () => { failedTile = false; });
-      raster.on("tileerror", () => { failedTile = true; showAtlas(true); });
-      raster.on("load", () => { if (!failedTile) showAtlas(false); });
-    }
-    baseLayer = raster.addTo(map);
+  const restoreAtlas = () => {
+    if (destroyed) return;
+    if (baseLayer && map.hasLayer(baseLayer)) map.removeLayer(baseLayer);
+    baseLayer = null;
+    glMap = null;
+    showAtlas(true);
   };
 
-  if (useVector && canUseWebGL()) {
+  if (canUseWebGL()) {
     Promise.all([
       ensureLeafletMapLibrePlugin(),
       getBrand2dStyle(),
@@ -173,7 +156,7 @@ export function initBrandLeafletMap(
       .then(([ok, styleObj]) => {
         if (destroyed || !map._container || !containerEl.isConnected) return;
         if (!ok || !styleObj) {
-          attachRasterFallback();
+          restoreAtlas();
           return;
         }
         fetchedStyleJson = styleObj;
@@ -207,7 +190,7 @@ export function initBrandLeafletMap(
               errCount += 1;
               if (baseLayer !== glLayer || destroyed) return;
               showAtlas(true);
-              if (errCount >= 3) attachRasterFallback();
+              if (errCount >= 3) restoreAtlas();
             });
           }
           resizeTimer = setTimeout(() => {
@@ -216,14 +199,12 @@ export function initBrandLeafletMap(
             }
           }, 60);
         } catch {
-          attachRasterFallback();
+          restoreAtlas();
         }
       })
       .catch(() => {
-        if (!destroyed) attachRasterFallback();
+        if (!destroyed) restoreAtlas();
       });
-  } else {
-    attachRasterFallback();
   }
 
   return {

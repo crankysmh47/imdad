@@ -5,6 +5,7 @@
  */
 
 import { el, clearNode, bdiMono, formatHumanCaseId, formatElapsed } from "../core/utils.js";
+import { getState } from "../core/store.js";
 import { icon } from "../core/icons.js";
 import { t, tStatus } from "../core/i18n.js";
 
@@ -55,6 +56,8 @@ export function createQueuePane({
 } = {}) {
   let collapsed = false;
   let lastCount = 0;
+  let lastOrder = "";
+  const rows = new Map();
 
   const liveRegion = el("div", { className: "sr-only", "aria-live": "polite" });
   const titleEl = el("h2", { className: "section-heading" }, t("queueTitle"));
@@ -113,76 +116,89 @@ export function createQueuePane({
     countBadge.textContent = String(sorted.length);
 
     if (sorted.length > lastCount && lastCount > 0) {
-      liveRegion.textContent = `${sorted.length - lastCount} new case received in incoming reports`;
+      liveRegion.textContent = t("queueNewReports") + " " + (sorted.length - lastCount);
     }
     lastCount = sorted.length;
 
-    clearNode(tbody);
+    const order = sorted.map(({ case_id }) => case_id).join(",");
+    const animateOrder = order !== lastOrder && !getState().reducedMotion && tableWrap.clientHeight > 0 && !document.hidden;
+    const before = animateOrder ? new Map([...rows].map(([id, { tr }]) => [id, tr.getBoundingClientRect().top])) : null;
+    lastOrder = order;
+    const selectedRow = document.activeElement;
+    const active = new Set(sorted.map(({ case_id }) => case_id));
+    for (const [id, row] of rows) {
+      if (!active.has(id)) { row.tr.remove(); rows.delete(id); }
+    }
+
     if (!sorted.length) {
-      const emptyBox = el(
-        "div",
-        { className: "queue-empty-box" },
+      if (tbody.childElementCount) return;
+      const emptyBox = el("div", { className: "queue-empty-box" },
         el("div", { className: "queue-empty-text" }, t("queueEmpty")),
         typeof onCreateSample === "function"
-          ? el(
-              "button",
-              {
-                type: "button",
-                className: "underlined-action queue-sample-link",
-                onClick: onCreateSample,
-              },
-              t("createSampleCaseLink")
-            )
-          : null
-      );
-      tbody.appendChild(el("tr", { className: "queue-empty-row" }, el("td", { colspan: "3" }, emptyBox)));
+          ? el("button", { type: "button", className: "underlined-action queue-sample-link", onClick: onCreateSample }, t("createSampleCaseLink"))
+          : null);
+      tbody.append(el("tr", { className: "queue-empty-row" }, el("td", { colspan: "3" }, emptyBox)));
       return;
     }
 
-    const nowMs = Date.now();
-    for (const item of sorted) {
-      const detail = detailsMap[item.case_id];
-      const tags = detail?.assessment?.tags || [];
-      const humanId = formatHumanCaseId(item.case_id, item.desk);
-      const isSelected = item.case_id === selectedCaseId;
-      const isNew = newCaseIds.has(item.case_id);
-      const typeLabel = detail?.operator_details?.category ? t("type_" + detail.operator_details.category) : tags.join(" · ");
-
-      const caseCell = el(
-        "td",
-        {},
-        el("div", { className: "queue-case-id" }, bdiMono(humanId)),
-        typeLabel ? el("div", { className: "queue-case-type" }, typeLabel) : null
-      );
-
-      const tr = el(
-        "tr",
-        {
-          className: isNew ? "is-new" : "",
-          "aria-selected": isSelected ? "true" : "false",
-          tabindex: "0",
-          dataset: { caseId: item.case_id },
-          onClick: () => onSelectCase(item.case_id),
-          onKeydown: (evt) => {
-            if (evt.key === "Enter" || evt.key === " ") {
-              evt.preventDefault();
-              onSelectCase(item.case_id);
+    tbody.querySelector(".queue-empty-row")?.remove();
+    const now = Date.now();
+    let waitingTicket = "";
+    for (const [index, item] of sorted.entries()) {
+      const id = item.case_id;
+      const detail = detailsMap[id];
+      const humanId = formatHumanCaseId(id, item.desk);
+      let row = rows.get(id);
+      if (!row) {
+        const ticket = el("div", { className: "queue-case-id" }, bdiMono(humanId));
+        const type = el("div", { className: "queue-case-type hidden" });
+        const status = el("span");
+        const elapsed = el("span", { className: "mono queue-elapsed", dataset: { createdAt: item.created_at } });
+        const tr = el("tr", {
+          tabindex: "0", dataset: { caseId: id },
+          onClick: () => onSelectCase(id),
+          onKeydown: (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onSelectCase(id);
             }
           },
-        },
-        caseCell,
-        el("td", {}, el("span", { className: item.call_waiting ? "status-chip status-chip-amber" : statusChipClass(item.status) }, item.call_waiting ? t("dispatcherCallWaitingShort") : tStatus(item.status))),
-        el(
-          "td",
-          { style: "text-align:end;" },
-          el(
-            "span",
-            { className: "mono", style: "font-size:0.78rem;color:var(--ink-2);", dataset: { createdAt: item.created_at } },
-            formatElapsed(item.created_at, nowMs)
-          )
-        )
-      );
-      tbody.appendChild(tr);
+        }, el("td", {}, ticket, type), el("td", {}, status), el("td", { style: "text-align:end" }, elapsed));
+        row = { tr, type, status, elapsed, waiting: false };
+        rows.set(id, row);
+        if (newCaseIds.has(id) && !item.call_waiting) tr.classList.add("motion-incoming-row");
+      }
+      const type = detail?.operator_details?.category
+        ? t("type_" + detail.operator_details.category) : (detail?.assessment?.tags || []).join(" · ");
+      if (row.type.textContent !== type) row.type.textContent = type;
+      row.type.classList.toggle("hidden", !type);
+      row.tr.classList.toggle("is-new", newCaseIds.has(id));
+      row.tr.setAttribute("aria-selected", String(id === selectedCaseId));
+      const waiting = Boolean(item.call_waiting);
+      const statusText = waiting ? t("dispatcherCallWaitingShort") : tStatus(item.status);
+      if (row.status.textContent !== statusText) row.status.textContent = statusText;
+      row.status.className = waiting ? "status-chip status-chip-amber" : statusChipClass(item.status);
+      if (waiting !== row.waiting) {
+        row.waiting = waiting;
+        row.tr.classList.toggle("motion-incoming-call", waiting);
+        if (waiting) waitingTicket = humanId;
+      }
+      row.elapsed.textContent = formatElapsed(item.created_at, now);
+      if (tbody.children[index] !== row.tr) tbody.insertBefore(row.tr, tbody.children[index] || null);
+    }
+    if (waitingTicket) liveRegion.textContent = t("dispatcherCallWaitingShort") + " " + waitingTicket;
+    if (tbody.contains(selectedRow) && document.activeElement !== selectedRow) selectedRow.focus({ preventScroll: true });
+    if (before) {
+      for (const [id, row] of rows) {
+        if (!before.has(id)) continue;
+        row.movement?.cancel();
+        const offset = before.get(id) - row.tr.getBoundingClientRect().top;
+        if (typeof row.tr.animate === "function" && Math.abs(offset) > 1 && Math.abs(offset) < tableWrap.clientHeight) {
+          row.movement = row.tr.animate([{ transform: "translateY(" + offset + "px)" }, { transform: "none" }], {
+            duration: 210, easing: "cubic-bezier(.2,.8,.2,1)",
+          });
+        }
+      }
     }
   }
 
@@ -199,6 +215,7 @@ export function createQueuePane({
 
   return {
     element: root,
+    stopMotion: () => rows.forEach((row) => row.movement?.cancel()),
     render,
     tickTimers,
     setDrawerOpen,

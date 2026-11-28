@@ -37,7 +37,7 @@ export function mountLegalView(container, route) {
           el("li", {}, el("strong", {}, "@maplibre/maplibre-gl-leaflet 0.0.22"), " (ISC): renders the muted brand OpenFreeMap vector style inside Leaflet."),
           el("li", {}, el("strong", {}, "OpenFreeMap and OpenMapTiles"), ": keyless vector tiles and map fonts."),
           el("li", {}, el("strong", {}, "OpenStreetMap contributors"), " (ODbL): road network, parks, waterways, and landmarks."),
-          el("li", {}, el("strong", {}, "CARTO Basemaps"), ": muted raster fallback tiles when WebGL is disabled."),
+          el("li", {}, el("strong", {}, "Bundled Twin Cities atlas"), ": available while vector tiles load or when WebGL is unavailable."),
         ),
         el("h2", {}, "Typography (SIL OFL 1.1)"),
         el(

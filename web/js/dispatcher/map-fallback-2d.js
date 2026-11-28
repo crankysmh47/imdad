@@ -1,12 +1,12 @@
 /**
  * 2D Leaflet fallback map for the Nida-Grid dispatcher workstation (Section E5 / D.3c).
  * Uses initBrandLeafletMap so the 2D fallback matches the exact muted cream/sage/water/tan
- * visual style of the original maps, along with shared coordinate rulers, SVG markers,
- * callout, route rendering, and animated unit motion.
+ * visual style of the original maps, with coordinate rulers, map markers and route rendering.
  */
 
-import { el, buildSimulatedRoute, formatCoord, formatEta, bearingDeg } from "../core/utils.js";
+import { el, formatCoord, formatEta } from "../core/utils.js";
 import { icon, iconForCapability } from "../core/icons.js";
+import { createMapMotion } from "../core/map-motion.js";
 import { initBrandLeafletMap } from "../core/brand-map-2d.js";
 
 export const DESK_CENTERS = {
@@ -20,7 +20,7 @@ const TWIN_CITIES_BOUNDS = [
   [33.86, 73.36],
 ];
 
-export function createMarkerNode({ kind, unitId = "", capability = "ambulance", eta = null, status = "available", selected = false, recommended = false, callout = null, onClick = null, ripple = false }) {
+export function createMarkerNode({ kind, unitId = "", capability = "ambulance", eta = null, status = "available", selected = false, recommended = false, callout = null, onClick = null, ripple = false, live = false }) {
   const wrap = el("button", {
     type: "button",
     className: `ng-marker-btn ${selected || recommended ? "is-active-unit" : ""}`.trim(),
@@ -34,9 +34,7 @@ export function createMarkerNode({ kind, unitId = "", capability = "ambulance", 
   if (kind === "incident") {
     wrap.append(
       el("span", { className: `ng-pin-ripple r1 ${ripple ? "is-running" : ""}` }),
-      el("span", { className: `ng-pin-ripple r2 ${ripple ? "is-running" : ""}` }),
-      el("span", { className: `ng-pin-ripple r3 ${ripple ? "is-running" : ""}` }),
-      el("span", { className: "ng-pin-core" })
+      el("span", { className: ripple ? "ng-pin-core motion-pin-drop" : "ng-pin-core" })
     );
     if (callout) {
       const card = el(
@@ -61,7 +59,8 @@ export function createMarkerNode({ kind, unitId = "", capability = "ambulance", 
     wrap.appendChild(badge);
   } else {
     const cls = ["ng-unit-badge"];
-    if (status === "busy") cls.push("is-busy");
+    if (live) cls.push("is-live");
+    else if (status === "busy") cls.push("is-busy");
     if (recommended) cls.push("is-recommended");
     if (selected) cls.push("is-selected");
     const etaStr = formatEta(eta);
@@ -97,19 +96,15 @@ export function createMapFallback2D({
     scaleControl: false,
     attributionControl: true,
     interactive: true,
-    useVector: false,
-    localAtlas: true,
   });
   const map = brandHandle.map;
   const hasSize = () => containerEl.clientWidth > 0 && containerEl.clientHeight > 0;
   const canAnimate = () => hasSize() && !getReducedMotion();
 
-  const markerLayer = L.layerGroup().addTo(map);
-  const routeLayer = L.layerGroup().addTo(map);
-  let movingMarker = null;
-  let routeAnimRaf = null;
+  const motion = createMapMotion(map);
   let lastIncidentPin = null;
   let lastUnitPin = null;
+  let sceneKey = "";
   let resizeObs = null;
 
   if (chrome) {
@@ -151,155 +146,50 @@ export function createMapFallback2D({
 
   emitBounds();
 
-  function stopRouteAnim() {
-    if (routeAnimRaf !== null) {
-      cancelAnimationFrame(routeAnimRaf);
-      routeAnimRaf = null;
-    }
-    if (movingMarker) {
-      routeLayer.removeLayer(movingMarker);
-      movingMarker = null;
-    }
+  function mapMarker(id, point, design, options, live = false) {
+    return {
+      id, point, style: JSON.stringify(design), live,
+      create(position) {
+        const marker = L.marker(position, { icon: L.divIcon({ className: "", html: "", iconSize: [44, 44], iconAnchor: [22, 22] }) });
+        marker.once("add", () => marker.getElement()?.appendChild(createMarkerNode(options)));
+        return marker;
+      },
+    };
   }
 
-  function addDomMarker(coords, node) {
-    const divIcon = L.divIcon({
-      className: "",
-      html: "",
-      iconSize: [44, 44],
-      iconAnchor: [22, 22],
-    });
-    const m = L.marker([coords[1], coords[0]], { icon: divIcon }).addTo(markerLayer);
-    const elRoot = m.getElement();
-    if (elRoot) {
-      elRoot.appendChild(node);
-    }
-    return m;
-  }
-
-  function renderData({ incident = null, witnessPin = null, localPin = null, units = [], route = null, ripple = false }) {
-    markerLayer.clearLayers();
-    routeLayer.clearLayers();
-    stopRouteAnim();
-
+  function renderData({ incident = null, witnessPin = null, localPin = null, units = [], route = null }) {
     lastIncidentPin = incident?.coords || localPin || null;
     lastUnitPin = null;
+    motion.syncRoutes(route ? [{ ...route, id: "selected", outline: true }] : []);
 
-    if (route && Array.isArray(route.coords) && route.coords.length >= 2) {
-      const latlngs = route.coords.map(([lng, lat]) => [lat, lng]);
-      L.polyline(latlngs, { color: "#163632", weight: 6.5, opacity: 0.9 }).addTo(routeLayer);
-      L.polyline(latlngs, {
-        color: "#215E46",
-        weight: 3.5,
-        opacity: 0.95,
-        dashArray: route.simulated ? "6 4" : undefined,
-      }).addTo(routeLayer);
-
-      const mid = latlngs[Math.floor(latlngs.length / 2)];
-      if (mid && route.label) {
-        L.tooltip({ permanent: true, direction: "top" })
-          .setLatLng(mid)
-          .setContent(route.label)
-          .addTo(routeLayer);
-      }
-
-      if (route.animateUnit && !getReducedMotion()) {
-        animateUnitAlong(route.coords, route.unit);
-      }
+    const items = [];
+    for (const unit of units) {
+      if (!Array.isArray(unit.start)) continue;
+      if (unit.selected || unit.recommended) lastUnitPin = unit.start;
+      const live = unit.source === "gps";
+      const options = {
+        kind: "unit", unitId: unit.unit_id, capability: unit.capability, eta: unit.eta_seconds,
+        status: unit.busy ? "busy" : "available", selected: Boolean(unit.selected), recommended: Boolean(unit.recommended),
+        onClick: () => onSelectUnit(unit.unit_id), live,
+      };
+      items.push(mapMarker("unit:" + unit.unit_id, unit.start, options, options, live));
     }
-
-    for (const u of units) {
-      if (!Array.isArray(u.start)) continue;
-      if (u.selected || u.recommended) lastUnitPin = u.start;
-      const node = createMarkerNode({
-        kind: "unit",
-        unitId: u.unit_id,
-        capability: u.capability,
-        eta: u.eta_seconds,
-        status: u.busy ? "busy" : "available",
-        selected: u.selected,
-        recommended: u.recommended,
-        onClick: () => onSelectUnit(u.unit_id),
-      });
-      addDomMarker(u.start, node);
-    }
-
-    if (Array.isArray(witnessPin)) {
-      addDomMarker(witnessPin, createMarkerNode({ kind: "witness" }));
-    }
-
-    if (Array.isArray(localPin)) {
-      addDomMarker(localPin, createMarkerNode({ kind: "localPin" }));
-    }
-
-    if (incident && Array.isArray(incident.coords)) {
-      addDomMarker(
-        incident.coords,
-        createMarkerNode({
-          kind: "incident",
-          callout: incident,
-          ripple: ripple && !getReducedMotion(),
-        })
-      );
-    }
-  }
-
-  function animateUnitAlong(coords, unit) {
-    if (!coords || coords.length < 2) return;
-    const pts = coords.length === 2 ? buildSimulatedRoute(coords[0], coords[1], 36) : coords;
-    const node = createMarkerNode({
-      kind: "unit",
-      unitId: unit?.unit_id || "",
-      capability: unit?.capability || "ambulance",
-      eta: unit?.eta_seconds,
-      selected: true,
-    });
-    const divIcon = L.divIcon({ className: "", html: "", iconSize: [44, 44], iconAnchor: [22, 22] });
-    movingMarker = L.marker([pts[0][1], pts[0][0]], { icon: divIcon }).addTo(routeLayer);
-    const elRoot = movingMarker.getElement();
-    if (elRoot) elRoot.appendChild(node);
-
-    const durationMs = 7000;
-    const startTs = performance.now();
-    const travelledLine = L.polyline([[pts[0][1], pts[0][0]]], { color: "#E9B748", weight: 3.5, opacity: 0.95 }).addTo(routeLayer);
-
-    function step(ts) {
-      if (!movingMarker) return;
-      const tNorm = Math.min(1, (ts - startTs) / durationMs);
-      const eased = tNorm < 0.5 ? 2 * tNorm * tNorm : 1 - Math.pow(-2 * tNorm + 2, 2) / 2;
-      const fIdx = eased * (pts.length - 1);
-      const idx = Math.min(pts.length - 2, Math.floor(fIdx));
-      const frac = fIdx - idx;
-      const a = pts[idx];
-      const b = pts[idx + 1];
-      const curLng = a[0] + (b[0] - a[0]) * frac;
-      const curLat = a[1] + (b[1] - a[1]) * frac;
-      movingMarker.setLatLng([curLat, curLng]);
-
-      const badge = node.querySelector(".ng-unit-badge");
-      if (badge) {
-        const ang = bearingDeg(a, b);
-        badge.style.transform = `rotate(${Math.round(ang - 90)}deg)`;
-      }
-
-      const doneLatLngs = pts.slice(0, idx + 1).map(([lng, lat]) => [lat, lng]);
-      doneLatLngs.push([curLat, curLng]);
-      travelledLine.setLatLngs(doneLatLngs);
-
-      if (tNorm < 1) {
-        routeAnimRaf = requestAnimationFrame(step);
-      } else {
-        routeAnimRaf = null;
-      }
-    }
-
-    routeAnimRaf = requestAnimationFrame(step);
+    if (witnessPin) items.push(mapMarker("witness", witnessPin, "witness", { kind: "witness" }));
+    if (localPin) items.push(mapMarker("draft", localPin, "draft", { kind: "localPin" }));
+    if (incident) {
+      const key = JSON.stringify([incident.caseId, incident.coords, incident.confirmed]);
+      const pulse = key !== sceneKey && !getReducedMotion();
+      sceneKey = key;
+      items.push(mapMarker("scene", incident.coords, incident,
+        { kind: "incident", callout: incident, ripple: pulse }));
+    } else sceneKey = "";
+    motion.syncMarkers(items);
   }
 
   return {
     mode: "2d",
     renderData,
-    stopMotion: () => map.stop(),
+    stopMotion() { motion.stop(); map.stop(); },
     flyToDesk(desk) {
       const cfg = DESK_CENTERS[desk] || DESK_CENTERS.rawalpindi;
       if (!canAnimate()) {
@@ -346,7 +236,7 @@ export function createMapFallback2D({
       emitBounds();
     },
     destroy() {
-      stopRouteAnim();
+      motion.destroy();
       if (resizeObs) {
         resizeObs.disconnect();
         resizeObs = null;
