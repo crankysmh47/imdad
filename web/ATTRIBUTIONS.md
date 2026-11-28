@@ -19,13 +19,12 @@ Nida-Grid is a **training prototype** for Rawalpindi and Islamabad dispatch desk
 | **Courier Prime** | Clock, ticket IDs, coordinates, map edge/legend labels | [SIL OFL 1.1](vendor/fonts/OFL-Courier-Prime.txt) |
 | **Noto Nastaliq Urdu** | Urdu RTL caller intake & live transcript | [SIL OFL 1.1](vendor/fonts/OFL-Noto-Nastaliq-Urdu.txt) |
 
-## Map Data, Vector Tiles & Terrain (Runtime External Sources)
+## Map Data and Tiles (Runtime External Sources)
 
 - **OpenFreeMap** (https://openfreemap.org/) — Vector tile hosting (`https://tiles.openfreemap.org/planet`) and PBF glyph hosting (`https://tiles.openfreemap.org/fonts/`).
 - **OpenMapTiles** (https://openmaptiles.org/) — Vector tile schema.
 - **OpenStreetMap contributors** (https://www.openstreetmap.org/copyright) — Map data & road network, licensed under ODbL.
 - **CARTO Basemaps** (https://carto.com/attributions) — Fallback raster tiles when WebGL is disabled.
-- **AWS Open Data / Mapzen Terrain Tiles** (`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`) — Terrarium-encoded elevation DEM tiles for Margalla Hills & Twin Cities terrain relief (derived from SRTM, GMTED, ETOPO1, and public elevation datasets; attribution per Mapzen/Tilezen Terrain Tiles terms: https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 
 ## Original Artwork & Local Data
 

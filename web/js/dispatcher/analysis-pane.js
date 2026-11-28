@@ -19,6 +19,7 @@ import {
   haversineKm,
   suggestedDispatchUnit,
 } from "../core/utils.js";
+import { mediaControl } from "../core/case-media.js";
 import { icon, iconForCapability } from "../core/icons.js";
 import { t, tStatus, tUrgency, tHazardKey, tHazardVal } from "../core/i18n.js";
 import { nearestLandmark } from "./gazetteer.js";
@@ -72,7 +73,7 @@ export function createAnalysisPane({
   const scroll = el("div", { className: "analysis-scroll" });
   const root = el("section", { className: "disp-pane disp-pane-right", "aria-label": t("analysisTitle") }, head, scroll);
 
-  function render({ caseView = null, selectedUnitId = null, localPin = null, conflict = null, locatingTarget = null }) {
+  function render({ caseView = null, token = "", selectedUnitId = null, localPin = null, conflict = null, locatingTarget = null }) {
     headTitle.textContent = t("analysisTitle");
     closeBtn.setAttribute("aria-label", t("closeCasePanel"));
     closeBtn.setAttribute("title", t("closeCasePanel"));
@@ -175,7 +176,7 @@ export function createAnalysisPane({
             style: "font-size:0.8125rem;",
             onClick: () => {
               showManualPinForm = !showManualPinForm;
-              render({ caseView, selectedUnitId, localPin, conflict, locatingTarget });
+              render({ caseView, token, selectedUnitId, localPin, conflict, locatingTarget });
             },
           },
           t("manualPinToggle")
@@ -598,17 +599,27 @@ export function createAnalysisPane({
         value.min = 0;
         value.max = 999;
       });
-      const script = el("textarea", { className: "input urdu-copy", dir: "rtl", lang: "ur", maxlength: 320, required: true,
-        "aria-label": "Urdu readback wording", placeholder: "تصدیق کے لیے درست تفصیل لکھیں" });
+      const script = el("textarea", { className: "input urdu-copy", dir: "auto", maxlength: 320, required: true,
+        "aria-label": "Readback wording", placeholder: "Enter the wording in English or Urdu" });
       const form = el("form", { className: "field", onSubmit: (event) => {
         event.preventDefault();
         document.activeElement?.blur();
         onReadback({seq: Number(seq.value), field: field.value,
           value: !hazard.classList.contains("hidden") ? hazard.value : field.value === "affected" ? Number(value.value) : value.value,
           script: script.value, revision: assessment?.revision ?? null, previous: latestReadback?.id ?? null});
-      } }, seq, original, field, value, hazard, script, el("button", { className: "btn btn-amber", type: "submit" }, "Send and play in Urdu"));
+      } }, seq, original, field, value, hazard, script, el("button", { className: "btn btn-amber", type: "submit" }, "Send readback"));
       scroll.append(el("details", { className: "readback-editor analysis-section" },
         el("summary", {}, "Correct report and read back"), form));
+    }
+
+    const media = caseView.media || [];
+    if (media.length && token) {
+      const list = el("section", {className: "analysis-section"}, el("h3", {className: "section-heading"}, t("caseAttachments")));
+      for (const [index, item] of media.entries()) {
+        list.append(mediaControl(caseView.case_id, token, item,
+          item.kind === "voice" ? t("playRecording") + " " + item.id : t("viewScenePhoto") + " " + (index + 1)));
+      }
+      scroll.append(list);
     }
 
     const duplicates = caseView.linked_to ? [] : caseView.possible_duplicates || [];

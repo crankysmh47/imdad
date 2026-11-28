@@ -596,3 +596,5 @@ html[dir="rtl"] .landing-block-title {
 @media (max-width: 600px) {
   .caller-stack .intake-map-canvas { height: clamp(215px, 34dvh, 315px); }
 }
+
+.case-attachment { display: block; width: min(100%, 32rem); max-height: 24rem; object-fit: contain; }

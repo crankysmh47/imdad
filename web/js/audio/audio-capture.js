@@ -29,6 +29,7 @@ export function createAudioCapture() {
   let scriptNode = null;
   let silentGain = null;
   let active = false;
+  let generation = 0;
 
   async function start(onPcmChunk) {
     if (active) return { analyser };
@@ -44,8 +45,11 @@ export function createAudioCapture() {
       throw err;
     }
 
+    const attempt = ++generation;
+    let acquired;
+    const cancelled = () => Object.assign(new Error("Microphone start canceled."), { code: "canceled" });
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      acquired = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -55,15 +59,20 @@ export function createAudioCapture() {
         video: false,
       });
     } catch (err) {
+      if (attempt !== generation) throw cancelled();
       const wrapped = new Error(err?.message || "Microphone error");
       wrapped.code = classifyMicError(err);
       throw wrapped;
     }
 
-    audioCtx = new AudioCtx();
-    if (audioCtx.state === "suspended") {
-      await audioCtx.resume();
+    if (attempt !== generation) {
+      acquired.getTracks().forEach((track) => track.stop());
+      throw cancelled();
     }
+    stream = acquired;
+    const ctx = audioCtx = new AudioCtx();
+    if (ctx.state === "suspended") await ctx.resume();
+    if (attempt !== generation) throw cancelled();
 
     sourceNode = audioCtx.createMediaStreamSource(stream);
     analyser = audioCtx.createAnalyser();
@@ -82,7 +91,8 @@ export function createAudioCapture() {
     if (audioCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
       try {
         await audioCtx.audioWorklet.addModule("/js/audio/worklet-processor.js");
-        workletNode = new AudioWorkletNode(audioCtx, "nida-pcm-capture", {
+        if (attempt !== generation) throw cancelled();
+        workletNode = new AudioWorkletNode(ctx, "nida-pcm-capture", {
           numberOfInputs: 1,
           numberOfOutputs: 1,
           channelCount: 1,
@@ -102,12 +112,13 @@ export function createAudioCapture() {
         silentGain.connect(audioCtx.destination);
         usedWorklet = true;
       } catch {
+        if (attempt !== generation) throw cancelled();
         usedWorklet = false;
       }
     }
 
-    if (!usedWorklet && typeof audioCtx.createScriptProcessor === "function") {
-      scriptNode = audioCtx.createScriptProcessor(2048, 1, 1);
+    if (!usedWorklet && typeof ctx.createScriptProcessor === "function") {
+      scriptNode = ctx.createScriptProcessor(2048, 1, 1);
       scriptNode.onaudioprocess = (evt) => {
         if (!active) return;
         const input = evt.inputBuffer.getChannelData(0);
@@ -121,11 +132,16 @@ export function createAudioCapture() {
       silentGain.connect(audioCtx.destination);
     }
 
+    if (!usedWorklet && !scriptNode) {
+      stop();
+      throw Object.assign(new Error("No microphone capture processor is available."), { code: "unsupported" });
+    }
     active = true;
     return { analyser, sampleRate };
   }
 
   function stop() {
+    generation++;
     active = false;
     if (workletNode) {
       try {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -142,6 +142,14 @@ CREATE TABLE IF NOT EXISTS events (
     at TEXT NOT NULL,
     actor TEXT NOT NULL,
     detail_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS case_media (
+    case_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    media_id TEXT NOT NULL,
+    content BLOB NOT NULL,
+    PRIMARY KEY (case_id, kind, media_id)
 );
 
 CREATE TABLE IF NOT EXISTS readbacks (
@@ -381,9 +389,12 @@ def add_turn_tx(
     end_ms: int | None = None,
     assess_fn=None,
     recorded_note: bool = False,
+    recording_id: str | None = None,
+    audio: bytes | None = None,
+    transaction: bool = True,
 ) -> dict:
     """Append a final turn atomically and run one auto-assessment on the first final caller turn."""
-    with immediate_tx(conn):
+    with (immediate_tx(conn) if transaction else nullcontext()):
         row = conn.execute("SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE case_id = ?", (case_id,)).fetchone()
         seq = int(row["max_seq"]) + 1
         now_ts = stamp()
@@ -395,6 +406,10 @@ def add_turn_tx(
         detail = {"seq": seq}
         if recorded_note:
             detail["recorded_note"] = True
+            if recording_id:
+                detail["recording_id"] = recording_id
+        if audio:
+            conn.execute("INSERT INTO case_media VALUES (?, 'voice', ?, ?)", (case_id, str(seq), audio))
         append_event(conn, case_id, "final_turn", role, detail, at=now_ts)
 
         if role == "caller" and source == "voice":

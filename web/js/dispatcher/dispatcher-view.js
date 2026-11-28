@@ -4,7 +4,7 @@
  * - Compact sentence-case heading ("Rawalpindi dispatch desk") + Dispatcher/Crew switcher +
  *   Rawalpindi/Islamabad switcher + "Sign out" underlined link + 2px dark rule
  * - Deep-green voice strip (#163632) directly under page head
- * - Resizable 3-pane workspace: Incoming reports table (left), Incident map 3D/2D panel (center),
+ * - Resizable 3-pane workspace: Incoming reports table (left), Incident map panel (center),
  *   thick-ruled Incident analysis & dispatch panel (right)
  */
 
@@ -18,7 +18,6 @@ import {
   setSession,
   patchDispatcher,
   setCaseDetail,
-  setMapMode3d,
   getSavedPaneWidths,
   savePaneWidths,
   pushToast,
@@ -29,7 +28,6 @@ import { loadGazetteer, matchLocations, nearestLandmark } from "./gazetteer.js";
 import { createVoiceStrip } from "./voice-strip.js";
 import { createMapChrome } from "./map-rulers.js";
 import { createMapFallback2D } from "./map-fallback-2d.js";
-import { createMap3D, detectWebGLSupport } from "./map-3d.js";
 import { createLocatingController } from "./locating-sequence.js";
 import { createQueuePane, sortCasesByUrgency } from "./queue-pane.js";
 import { createAnalysisPane } from "./analysis-pane.js";
@@ -413,6 +411,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const caseView = getSelectedCase();
     analysisPane.render({
       caseView,
+      token: getState().sessions.dispatcher?.token,
       selectedUnitId: st.selectedUnitId,
       localPin: caseView ? st.localPins[caseView.case_id] || null : null,
       conflict: st.conflict,
@@ -432,6 +431,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       caseId: caseView?.case_id || null,
       token,
       latestCallerTurnText: latestCallerTurn?.text || "",
+      latestRecordingId: caseView?.media?.filter((item) => item.kind === "voice").at(-1)?.id || null,
       hasDemoCallerToken,
     });
   }
@@ -600,59 +600,18 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     }
   }
 
-  async function initMapEngine(mapCanvasEl) {
-    if (mapEngine) {
-      mapEngine.destroy();
-      mapEngine = null;
-    }
+  function initMapEngine(mapCanvasEl) {
+    mapEngine?.destroy();
     clearNode(mapCanvasEl);
-
-    const mount2D = (noticeMsg) => {
-      if (mapEngine) {
-        mapEngine.destroy();
-        mapEngine = null;
-      }
-      clearNode(mapCanvasEl);
-      mapEngine = createMapFallback2D({
-        containerEl: mapCanvasEl,
-        chrome: mapChrome,
-        getReducedMotion: () => getState().reducedMotion,
-        onSelectUnit: handleUnitSelect,
-        onMapClick: handleMapClick,
-        noticeMessage: noticeMsg,
-      });
-      mapEngine.flyToDesk(getState().sessions.dispatcher?.desk || "rawalpindi");
-      renderSelectedCaseOnMap();
-    };
-
-    const webgl = detectWebGLSupport();
-    if (!webgl.supported) {
-      mount2D(t("mapFallbackNotice"));
-      return;
-    }
-
-    try {
-      mapEngine = await createMap3D({
-        containerEl: mapCanvasEl,
-        chrome: mapChrome,
-        initialPitch3d: getState().mapMode3d,
-        getReducedMotion: () => getState().reducedMotion,
-        onSelectUnit: handleUnitSelect,
-        onMapClick: handleMapClick,
-        onFallback: (_reason, msg) => {
-          if (!destroyed) mount2D(msg || t("mapFallbackNotice"));
-        },
-      });
-      if (destroyed) {
-        mapEngine.destroy();
-        mapEngine = null;
-        return;
-      }
-      mapEngine.flyToDesk(getState().sessions.dispatcher?.desk || "rawalpindi");
-      renderSelectedCaseOnMap();
-    } catch {
-      if (!destroyed) mount2D(t("mapFallbackNotice"));
-    }
+    mapEngine = createMapFallback2D({
+      containerEl: mapCanvasEl,
+      chrome: mapChrome,
+      getReducedMotion: () => getState().reducedMotion,
+      onSelectUnit: handleUnitSelect,
+      onMapClick: handleMapClick,
+    });
+    mapEngine.flyToDesk(getState().sessions.dispatcher?.desk || "rawalpindi");
+    renderSelectedCaseOnMap();
   }
 
   function handleUnitSelect(unitId) {
@@ -907,15 +866,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     mapChrome = createMapChrome({
       stageEl: mapStageEl,
-      is3dActive: () => getState().mapMode3d,
       onZoomIn: () => mapEngine && mapEngine.zoomIn(),
       onZoomOut: () => mapEngine && mapEngine.zoomOut(),
-      onResetNorth: () => mapEngine && mapEngine.resetNorth(),
-      onToggle3d: () => {
-        if (!mapEngine) return;
-        const next3d = mapEngine.togglePitch();
-        setMapMode3d(next3d);
-      },
       onFitBounds: () => mapEngine && mapEngine.fitIncidentAndUnit(),
       onSkipLocating: () => locatingCtrl.skip(),
     });
@@ -1112,7 +1064,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     );
     container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
 
-    await initMapEngine(mapCanvasEl);
+    initMapEngine(mapCanvasEl);
     renderQueue();
     renderAnalysis();
     if (getSelectedCase()) {
@@ -1188,8 +1140,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         if (cv) triggerLocatingForCase(cv, { force: true });
       } else if (cmd === "fit_map") {
         if (mapEngine) mapEngine.fitIncidentAndUnit();
-      } else if (cmd === "toggle_3d") {
-        if (mapEngine) setMapMode3d(mapEngine.togglePitch());
       } else if (cmd === "replay_voice") {
         if (voiceStrip) voiceStrip.replayMessage();
       }

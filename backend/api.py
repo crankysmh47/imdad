@@ -36,6 +36,7 @@ from backend.db import (
     save_assessment,
     stamp,
 )
+from backend.media import MAX_PHOTOS, encode_media, scene_photo
 from backend.readback import apply_readbacks, make_readback, readbacks, synthesize
 from backend.routing import fetch_route, rank_candidates
 from backend.simulations import incoming_call, sample_catalog, send_assignment, whatsapp_tracking
@@ -186,6 +187,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             "turns": get_turns(conn, case_id),
             "assessment": apply_readbacks(get_latest_assessment(conn, case_id), readbacks(conn, case_id)),
             "readbacks": readbacks(conn, case_id),
+            "media": case_media(conn, case_id),
             "candidates": candidates,
             "assignments": [_assignment_view(r, live=True) for r in assignment_rows],
             "whatsapp_preview": None,
@@ -219,6 +221,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             }
         items = readbacks(conn, case_id)
         view["readback"] = {key: items[-1][key] for key in ("id", "script", "state")} if items else None
+        view["media"] = case_media(conn, case_id)
         view["dispatcher_joined"] = case_id in TALKING_DISPATCHERS
         view["witness_pin"] = witness_pin
         view["caller_gps"] = caller_gps
@@ -481,7 +484,7 @@ def case_action(case_id: str, data: dict, request: Request):
     with db_conn() as conn:
         actor = actor_for_request(conn, request, "dispatcher", "caller")
         case_row = pick_case_row(conn, case_id, actor)
-        if (action in ("set_pin", "readback_reply", "readback_played")) != (actor["role"] == "caller"):
+        if (action in ("set_pin", "readback_reply", "readback_played", "caller_followup")) != (actor["role"] == "caller"):
             raise HTTPException(403, "This action belongs to the other role.")
         if check_idempotency(conn, actor["actor_key"], case_id, action_id, data):
             return _build_case_view(conn, case_row, actor)
@@ -575,7 +578,13 @@ def case_action(case_id: str, data: dict, request: Request):
             if status in ("closed", "referred") and action != "reopen":
                 raise HTTPException(409, "Reopen the case first.")
 
-            if action == "correct_readback":
+            if action == "caller_followup":
+                text = _require_text(data.get("text"))
+                if len(text) > 1500:
+                    raise HTTPException(422, "Keep the update to 1500 characters.")
+                add_turn_tx(conn, case_id, "caller", "text", text, transaction=False)
+                conn.execute("UPDATE cases SET reconnect_requested = 0 WHERE case_id = ?", (case_id,))
+            elif action == "correct_readback":
                 assessment = get_latest_assessment(conn, case_id)
                 revision = assessment["revision"] if assessment else None
                 items = readbacks(conn, case_id)
@@ -692,6 +701,43 @@ def case_action(case_id: str, data: dict, request: Request):
             record_idempotency(conn, actor["actor_key"], case_id, action_id, data)
             updated = pick_case_row(conn, case_id, actor)
         return _build_case_view(conn, updated, actor)
+
+
+def case_media(conn, case_id):
+    return [dict(row) for row in conn.execute(
+        "SELECT kind, media_id AS id FROM case_media WHERE case_id = ? ORDER BY rowid", (case_id,)
+    )]
+
+
+@router.post("/cases/{case_id}/photos")
+def add_photo(case_id: str, data: dict, request: Request):
+    with db_conn() as conn:
+        actor = actor_for_request(conn, request, "caller")
+        pick_case_row(conn, case_id, actor)
+        key, content = scene_photo(data)
+        with immediate_tx(conn):
+            case = pick_case_row(conn, case_id, actor)
+            if case["status"] in ("closed", "referred"):
+                raise HTTPException(409, "This report is closed.")
+            photos = [item["id"] for item in case_media(conn, case_id) if item["kind"] == "photo"]
+            if key not in photos:
+                if len(photos) >= MAX_PHOTOS:
+                    raise HTTPException(409, "This report already has four photos.")
+                conn.execute("INSERT INTO case_media VALUES (?, 'photo', ?, ?)", (case_id, key, content))
+                append_event(conn, case_id, "scene_photo", "caller", {"photo": key})
+        return {"id": key}
+
+
+@router.get("/cases/{case_id}/media/{kind}/{media_id}")
+def get_case_media(case_id: str, kind: str, media_id: str, request: Request):
+    with db_conn() as conn:
+        actor = actor_for_request(conn, request, "caller", "dispatcher")
+        pick_case_row(conn, case_id, actor)
+        row = conn.execute("SELECT content FROM case_media WHERE case_id = ? AND kind = ? AND media_id = ?",
+                           (case_id, kind, media_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "Attachment unavailable.")
+        return encode_media(row["content"], "audio/wav" if kind == "voice" else "image/jpeg")
 
 
 @router.post("/cases/{case_id}/transfer")

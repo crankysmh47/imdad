@@ -111,6 +111,7 @@ export function createAudioPlayback({ onStateChange = () => {} } = {}) {
   }
 
   return {
+    unlock: ensureContext,
     enqueuePcm,
     stopPlayback,
     destroy,

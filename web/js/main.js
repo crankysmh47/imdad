@@ -115,7 +115,6 @@ function showPalette() {
     commands.unshift(
       { label: "Replay locating animation", run: () => activeView.triggerAction("replay_locating") },
       { label: "Fit incident and unit on map", run: () => activeView.triggerAction("fit_map") },
-      { label: "Toggle 2D / 3D map view", run: () => activeView.triggerAction("toggle_3d") },
       { label: "Replay caller voice message", run: () => activeView.triggerAction("replay_voice") }
     );
   }

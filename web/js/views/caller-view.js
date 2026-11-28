@@ -23,8 +23,10 @@ import {
   assignmentRoute,
   trackingUrl,
   safeJsonSet,
+  uuid,
 } from "../core/utils.js";
 import { t, tStatus } from "../core/i18n.js";
+import { fileBase64, mediaControl, scenePhotoInput } from "../core/case-media.js";
 import { api } from "../core/api.js";
 import { getState, setSession, pushToast } from "../core/store.js";
 import { initBrandLeafletMap } from "../core/brand-map-2d.js";
@@ -52,6 +54,11 @@ export function mountCallerView(container, routeInfo = {}) {
   let trackerSummary = null;
   let trackerControlsKey = "";
   let readbackAttempt = null;
+  let pendingPhotos = [];
+  let followupText = "";
+  let sendingPhotos = false;
+  let followupBusy = false;
+  let followupAction = null;
   let trackerStale = null;
   let pollTimer = null;
 
@@ -338,8 +345,8 @@ export function mountCallerView(container, routeInfo = {}) {
       voiceLimit = setTimeout(stopCallerPtt, 59000);
       syncVoiceInlineUi();
     } catch (err) {
-      capture.stop();
       if (destroyed || voicePress !== press) return;
+      capture.stop();
       voicePress = null;
       const code = err?.code;
       voiceStatusMsg = code === "no_device" ? t("voiceErrNoDevice") : code === "unsupported" ? t("voiceErrUnsupported") : code === "denied" ? t("voiceErrDenied") : err.message;
@@ -712,6 +719,7 @@ export function mountCallerView(container, routeInfo = {}) {
               });
               if (!destroyed) {
                 setSession("caller", noteTicket);
+                void uploadPhotos(noteTicket);
                 renderTrackerShell();
                 showReportSubmitted(noteTicket.case_id, desk);
                 clearNote();
@@ -763,7 +771,9 @@ export function mountCallerView(container, routeInfo = {}) {
           try {
             const { data } = await api.createCase(request);
             if (destroyed) return;
-            setSession("caller", { case_id: data.case_id, token: data.caller_token, isTracking: false });
+            const ticket = { case_id: data.case_id, token: data.caller_token, isTracking: false };
+            setSession("caller", ticket);
+            void uploadPhotos(ticket);
             renderTrackerShell();
             showReportSubmitted(data.case_id, desk);
           } catch (err) {
@@ -782,6 +792,7 @@ export function mountCallerView(container, routeInfo = {}) {
       voiceUiMount,
       el("button", { type: "button", className: "underlined-action manual-report-link", onClick: () => setMethod(reportMethod === "choose" ? null : "choose") }, t("voiceWriteInstead")),
       chooseSection,
+      scenePhotoInput((files) => { pendingPhotos = files.slice(0, 4); }),
       el(
         "div",
         { className: "field" },
@@ -1069,20 +1080,20 @@ export function mountCallerView(container, routeInfo = {}) {
       trackerMountEl,
       sess?.intake === "voice_msg" ? el("div", { className: "notice notice-safe voice-receipt" },
         el("strong", {}, t("voiceReceipt")), el("p", {}, t("voiceReceiptDetail"))) : null,
-      cv.reconnect_requested && cv.dispatcher_joined
+      cv.reconnect_requested
         ? el(
             "div",
             { className: "notice notice-amber", role: "alert" },
             el("span", {}, t("voiceReconnectAlert")),
-            el(
+            cv.dispatcher_joined ? el(
               "button",
               {
                 type: "button",
                 className: "btn btn-compact btn-amber",
-                onClick: () => voiceClient.connect({ caseId: sess.case_id, token: sess.token }),
+                onClick: () => joinCallerVoice(sess),
               },
               t("voiceRejoin")
-            )
+            ) : null
           )
         : null,
       el("div", { className: "tracker-progress" },
@@ -1154,12 +1165,49 @@ export function mountCallerView(container, routeInfo = {}) {
         } catch (error) { notice.textContent = error.message; }
       } }, t(label));
       trackerMountEl.append(el("section", {className: "notice notice-amber"}, el("strong", {}, t("readbackTitle")),
-        el("p", { dir: "rtl", lang: "ur", className: "urdu-copy" }, script), notice,
+        el("p", { dir: "auto", className: "urdu-copy" }, script), notice,
         el("div", { className: "crew-actions" }, play, ["sent", "played"].includes(state) ? reply("confirmed", "readbackConfirm") : null,
           ["sent", "played"].includes(state) ? reply("needs_change", "readbackChange") : null), player));
       if (state === "sent" && readbackAttempt !== id) {
         readbackAttempt = id;
         play.click(); // Native controls stay available if autoplay is blocked.
+      }
+    }
+
+    if (!sess?.isTracking) {
+      const photos = (cv.media || []).filter((item) => item.kind === "photo");
+      const open = !["closed", "referred"].includes(cv.status);
+      if (open || photos.length) trackerMountEl.append(el("section", {className: "field"},
+        ...photos.map((item, index) => mediaControl(sess.case_id, sess.token, item, t("viewScenePhoto") + " " + (index + 1))),
+        open && photos.length < 4 ? scenePhotoInput((files) => {
+          pendingPhotos = files.slice(0, 4 - photos.length);
+          void uploadPhotos(sess);
+        }) : null,
+        open && pendingPhotos.length ? el("button", {type: "button", className: "btn btn-compact", onClick: () => uploadPhotos(sess)}, t("retryScenePhotos")) : null));
+      if (open) {
+        const field = el("textarea", { className: "textarea urdu-copy", dir: "auto", rows: 3, maxlength: 1500,
+          required: true, value: followupText, "aria-label": t("followupLabel"),
+          onInput: (event) => { followupText = event.target.value; followupAction = null; } });
+        const send = el("button", {type: "submit", className: "btn btn-compact btn-amber"}, t("sendFollowup"));
+        trackerMountEl.append(el("form", {className: "field", onSubmit: async (event) => {
+          event.preventDefault();
+          if (followupBusy || !field.value.trim()) return;
+          const actionId = followupAction ??= uuid();
+          const text = field.value.trim();
+          followupBusy = true;
+          send.disabled = true;
+          field.readOnly = true;
+          try {
+            await api.caseAction(sess.case_id, sess.token, {action: "caller_followup", action_id: actionId, text});
+            followupText = "";
+            followupAction = null;
+            send.blur();
+            renderTrackerSection();
+            pushToast({message: t("followupSent")});
+            void pollTracker();
+          } catch (error) { pushToast({message: error.detail || error.message, tone: "rust"}); }
+          finally { followupBusy = false; send.disabled = false; field.readOnly = false; }
+        } }, el("label", {className: "field"}, el("span", {}, t("followupLabel")), field), send));
       }
     }
 
@@ -1255,7 +1303,7 @@ export function mountCallerView(container, routeInfo = {}) {
           el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" },
             el("strong", { style: "font-size:0.875rem;" }, t("voiceCallerTitle")),
             !cv.dispatcher_joined ? el("span", { className: "field-hint" }, t("dispatcherUnavailable")) : !voiceConnected
-              ? el("button", { type: "button", className: "btn btn-compact", onClick: () => voiceClient.connect({ caseId: sess.case_id, token: sess.token }) }, t("voiceJoin"))
+              ? el("button", { type: "button", className: "btn btn-compact", onClick: () => joinCallerVoice(sess) }, t("voiceJoin"))
               : el("button", { type: "button", className: "underlined-action", onClick: () => voiceClient.disconnect() }, t("voiceLeave"))
           ),
           cv.dispatcher_joined ? pttBtn : null
@@ -1283,7 +1331,31 @@ export function mountCallerView(container, routeInfo = {}) {
     );
   }
 
+  async function uploadPhotos(sess) {
+    if (sendingPhotos || !pendingPhotos.length) return;
+    sendingPhotos = true;
+    try {
+      while (pendingPhotos.length && !destroyed && callerSession() === sess) {
+        const file = pendingPhotos[0];
+        if (file.size > 4 * 1024 * 1024) throw new Error(t("photoLimit"));
+        await api.addPhoto(sess.case_id, sess.token, await fileBase64(file));
+        if (pendingPhotos[0] === file) pendingPhotos.shift();
+      }
+      if (!destroyed && callerSession() === sess) await pollTracker();
+    } catch (error) {
+      if (!destroyed) pushToast({message: error.detail || error.message, tone: "rust"});
+    } finally { sendingPhotos = false; }
+  }
+
+  function joinCallerVoice(sess) {
+    playback.unlock();
+    voiceClient.connect({ caseId: sess.case_id, token: sess.token });
+  }
+
   function resetReport() {
+    pendingPhotos = [];
+    followupText = "";
+    followupAction = null;
     const tracking = callerSession()?.isTracking;
     gps.stop();
     clearNote();

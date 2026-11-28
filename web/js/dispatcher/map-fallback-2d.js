@@ -97,6 +97,8 @@ export function createMapFallback2D({
     scaleControl: false,
     attributionControl: true,
     interactive: true,
+    useVector: false,
+    localAtlas: true,
   });
   const map = brandHandle.map;
 
@@ -109,7 +111,6 @@ export function createMapFallback2D({
   let resizeObs = null;
 
   if (chrome) {
-    chrome.set3dButtonState(false, true);
     if (noticeMessage) chrome.setNotice(noticeMessage);
   }
 
@@ -139,7 +140,8 @@ export function createMapFallback2D({
 
   if (typeof ResizeObserver !== "undefined") {
     resizeObs = new ResizeObserver(() => {
-      map.invalidateSize(false);
+      if (!containerEl.clientWidth || !containerEl.clientHeight) return;
+      map.invalidateSize({ pan: false, debounceMoveend: true });
       emitBounds();
     });
     resizeObs.observe(containerEl);
@@ -330,14 +332,14 @@ export function createMapFallback2D({
     zoomIn: () => map.zoomIn(),
     zoomOut: () => map.zoomOut(),
     resetNorth: () => {},
-    togglePitch: () => false,
     project(coords) {
       if (!Array.isArray(coords)) return null;
       const pt = map.latLngToContainerPoint([coords[1], coords[0]]);
       return { x: pt.x, y: pt.y };
     },
     resize() {
-      map.invalidateSize(false);
+      if (!containerEl.clientWidth || !containerEl.clientHeight) return;
+      map.invalidateSize({ pan: false, debounceMoveend: true });
       emitBounds();
     },
     destroy() {
