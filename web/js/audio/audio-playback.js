@@ -44,10 +44,22 @@ export function createAudioPlayback({ onStateChange = () => {} } = {}) {
     src.connect(analyser);
 
     const now = ctx.currentTime;
-    if (nextPlayTime < now || nextPlayTime - now > 0.18) {
-      nextPlayTime = now + 0.012;
+    if (nextPlayTime - now > 0.45) {
+      for (const active of activeSources) {
+        try {
+          active.onended = null;
+          active.stop();
+          active.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+      activeSources.clear();
+      nextPlayTime = now + 0.045;
+    } else if (activeSources.size === 0 || nextPlayTime < now) {
+      nextPlayTime = now + 0.045;
     }
-    const startAt = Math.max(now + 0.008, nextPlayTime);
+    const startAt = Math.max(now + 0.005, nextPlayTime);
     nextPlayTime = startAt + audioBuffer.duration;
 
     activeSources.add(src);

@@ -224,6 +224,7 @@ export function createVoiceStrip({
     joinButton.disabled = answering;
     joinButton.textContent = t(joined ? "voiceLeave" : answering ? "voiceConnecting" : wantsConversation ? "voiceRetry" :
       callWaiting ? "answerCall" : "joinConversation");
+    syncControlsVisibility?.();
   }
 
   // DOM construction
@@ -254,6 +255,8 @@ export function createVoiceStrip({
         const recordingId = latestRecordingId;
         if (!recordingId) return;
         if (recordingUrl) {
+          recordingPlayer.classList.remove("hidden");
+          recordingPlayer.currentTime = 0;
           try { await recordingPlayer.play(); }
           catch (error) { setError("recording", error.message); }
           return;
@@ -335,6 +338,7 @@ export function createVoiceStrip({
     recordingUrl = null;
   }
   const controlsWrap = el("div", { className: "voice-controls hidden" }, replayBtn, simBtn, retryBtn, recordingPlayer);
+  const rightActions = el("div", { className: "voice-strip-actions" }, controlsWrap, conversationControls);
 
   const root = el(
     "section",
@@ -348,8 +352,7 @@ export function createVoiceStrip({
     statusCol,
     waveBox,
     transcriptBox,
-    controlsWrap,
-    conversationControls
+    rightActions
   );
 
   const waveform = createWaveformRenderer(waveCanvas, { getReducedMotion });
@@ -504,7 +507,10 @@ export function createVoiceStrip({
 
     bindCase({ caseId, token, latestCallerTurnText = "", latestRecordingId: recordingId = null, waiting = false, hasDemoCallerToken = false }) {
       const changed = caseId !== activeCaseId || token !== activeToken;
-      if (changed || recordingId !== latestRecordingId) clearRecording();
+      if (!changed && !recordingId && latestRecordingId) {
+        recordingId = latestRecordingId;
+      }
+      if (changed || (recordingId !== latestRecordingId && recordingPlayer.paused)) clearRecording();
       activeCaseId = caseId || null;
       root.classList.toggle("hidden", !activeCaseId);
       activeToken = token || null;

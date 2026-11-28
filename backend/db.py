@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import os
 import sqlite3
@@ -210,7 +212,44 @@ def get_passcode() -> str:
 
 def get_session_ttl_seconds() -> int:
     load_env_once()
-    return int(os.getenv("IMDAD_SESSION_TTL_SECONDS", "7200"))
+    return int(os.getenv("IMDAD_SESSION_TTL_SECONDS", "86400"))
+
+
+def _token_secret() -> bytes:
+    load_env_once()
+    secret = os.getenv("IMDAD_TOKEN_SECRET", "").strip()
+    return (secret or f"imdad-v1:{get_passcode()}").encode("utf-8")
+
+
+def _sign_staff_token(role: str, desk: str | None, unit_id: str | None, expires_ts: int) -> str:
+    payload = {"r": role, "d": desk, "u": unit_id, "x": expires_ts, "n": token_urlsafe(9)}
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_token_secret(), b64.encode("ascii"), "sha256").digest()
+    sig_b64 = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+    return f"imdad.{b64}.{sig_b64}"
+
+
+def _verify_staff_token(token: str) -> dict | None:
+    if not token.startswith("imdad."):
+        return None
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None
+    _, b64, sig_b64 = parts
+    try:
+        expected = base64.urlsafe_b64encode(
+            hmac.new(_token_secret(), b64.encode("ascii"), "sha256").digest()
+        ).decode("ascii").rstrip("=")
+        if not hmac.compare_digest(sig_b64, expected):
+            return None
+        padded = b64 + "=" * (-len(b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+    except (ValueError, TypeError, UnicodeDecodeError):
+        return None
+    if payload.get("r") not in ("dispatcher", "crew"):
+        return None
+    return payload
 
 
 def get_dispatchers() -> dict[str, str]:
@@ -282,10 +321,14 @@ def issue_session(
     ttl_seconds: int | None = None,
 ) -> tuple[str, str]:
     """Create and persist a scoped bearer token; returns (token, expires_at)."""
-    token = token_urlsafe(24)
-    th = hash_token(token)
     ttl = ttl_seconds if ttl_seconds is not None else get_session_ttl_seconds()
-    expires_at = stamp(now_utc() + timedelta(seconds=ttl))
+    expires_dt = now_utc() + timedelta(seconds=ttl)
+    if role in ("dispatcher", "crew"):
+        token = _sign_staff_token(role, desk, unit_id, int(expires_dt.timestamp()))
+    else:
+        token = token_urlsafe(24)
+    th = hash_token(token)
+    expires_at = stamp(expires_dt)
     actor_key = f"{role}:{th[:16]}"
     conn.execute(
         "INSERT INTO sessions (token_hash, role, desk, unit_id, case_id, actor_key, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -297,11 +340,35 @@ def issue_session(
 def identity_from_token(conn: sqlite3.Connection, token: str, *roles: str) -> dict:
     if not token:
         raise HTTPException(401, "Session expired or missing.")
-    row = conn.execute("SELECT * FROM sessions WHERE token_hash = ?", (hash_token(token),)).fetchone()
+    th = hash_token(token)
+    row = conn.execute("SELECT * FROM sessions WHERE token_hash = ?", (th,)).fetchone()
+    if not row and token.startswith("imdad."):
+        payload = _verify_staff_token(token)
+        if payload and int(payload.get("x", 0)) > now_utc().timestamp():
+            exp_ts = stamp(datetime.fromtimestamp(int(payload["x"]), timezone.utc))
+            actor_key = f"{payload['r']}:{th[:16]}"
+            try:
+                conn.execute(
+                    "INSERT OR IGNORE INTO sessions (token_hash, role, desk, unit_id, case_id, actor_key, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (th, payload["r"], payload.get("d"), payload.get("u"), None, actor_key, exp_ts),
+                )
+            except sqlite3.OperationalError:
+                pass
+            row = conn.execute("SELECT * FROM sessions WHERE token_hash = ?", (th,)).fetchone()
     if not row:
         raise HTTPException(401, "Session expired or missing.")
-    if datetime.fromisoformat(row["expires_at"]) <= now_utc():
+    exp_dt = datetime.fromisoformat(row["expires_at"])
+    now = now_utc()
+    if exp_dt <= now:
         raise HTTPException(401, "Session expired or missing.")
+    ttl = get_session_ttl_seconds()
+    if ttl > 60 and (exp_dt - now).total_seconds() < ttl * 0.5:
+        new_exp = stamp(now + timedelta(seconds=ttl))
+        try:
+            conn.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ?", (new_exp, th))
+            row = conn.execute("SELECT * FROM sessions WHERE token_hash = ?", (th,)).fetchone()
+        except sqlite3.OperationalError:
+            pass
     if roles and row["role"] not in roles:
         raise HTTPException(403, "This role cannot take that action.")
     return dict(row)

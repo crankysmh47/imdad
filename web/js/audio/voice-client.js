@@ -174,6 +174,7 @@ export function createVoiceClient({
   function sendPcm(arrayBuffer) {
     if (!ws || ws.readyState !== WebSocket.OPEN || !ready) return false;
     if (!arrayBuffer || arrayBuffer.byteLength === 0 || arrayBuffer.byteLength % 2 !== 0) return false;
+    if (ws.bufferedAmount > 64000) return false;
     ws.send(arrayBuffer);
     return true;
   }

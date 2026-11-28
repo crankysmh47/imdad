@@ -92,6 +92,7 @@ export function mountCallerView(container, routeInfo = {}) {
   let startingVoice = false;
   let voiceLimit = null;
   let voiceConnectTask = null;
+  let micReadyTask = null;
   const voiceEvents = new AbortController();
 
   const capture = createAudioCapture();
@@ -105,10 +106,21 @@ export function mountCallerView(container, routeInfo = {}) {
     onReady: () => {
       voiceConnected = true;
       completeVoiceConnect?.();
-      if (!destroyed && activeCaseView?.dispatcher_joined && !callerMuted) {
+      if (!destroyed && activeCaseView?.dispatcher_joined && !callerMuted && !userLeftCall) {
         void startCallerLiveMic();
       }
       if (!destroyed) syncVoiceInlineUi();
+    },
+    onConversation: (joined) => {
+      if (destroyed) return;
+      if (activeCaseView) activeCaseView.dispatcher_joined = joined;
+      if (joined && !callerMuted && !userLeftCall) {
+        void startCallerLiveMic();
+      } else if (!joined && voiceListening) {
+        stopCallerPtt();
+      }
+      syncVoiceInlineUi();
+      void pollTracker();
     },
     onAudio: (buf) => {
       playback.enqueuePcm(buf);
@@ -332,6 +344,14 @@ export function mountCallerView(container, routeInfo = {}) {
     return sess;
   }
 
+  function ensureCallerMicReady() {
+    if (capture.isActive()) return Promise.resolve();
+    micReadyTask ??= capture.start((pcmBuf) => {
+      if (voiceListening && !capture.isMuted()) voiceClient.sendPcm(pcmBuf);
+    }).finally(() => { micReadyTask = null; });
+    return micReadyTask;
+  }
+
   async function startCallerLiveMic() {
     if (voiceListening || startingVoice || callerMuted || destroyed) return;
     const cv = activeCaseView;
@@ -339,9 +359,7 @@ export function mountCallerView(container, routeInfo = {}) {
     startingVoice = true;
     try {
       playback.unlock();
-      await capture.start((pcmBuf) => {
-        if (voiceListening && !capture.isMuted()) voiceClient.sendPcm(pcmBuf);
-      });
+      await ensureCallerMicReady();
       if (destroyed || !voiceConnected) {
         capture.stop();
         return;
@@ -971,7 +989,7 @@ export function mountCallerView(container, routeInfo = {}) {
         summary?.addEventListener("animationend", () => summary.classList.remove("motion-connection"), { once: true });
       }
       const nextKey = JSON.stringify(data);
-      const focused = trackerMountEl?.contains(document.activeElement) || voiceListening;
+      const focused = trackerMountEl?.contains(document.activeElement);
       if (trackerKey === nextKey && (focused || trackerControlsKey === nextKey)) return;
       trackerKey = nextKey;
       if (data.dispatcher_joined && activeCaseView && !activeCaseView.dispatcher_joined) playCallJoin = true;
@@ -1221,8 +1239,10 @@ export function mountCallerView(container, routeInfo = {}) {
 
     if (!sess?.isTracking) {
       const photos = (cv.media || []).filter((item) => item.kind === "photo");
+      const recordings = (cv.media || []).filter((item) => item.kind === "voice");
       const open = !["closed", "referred"].includes(cv.status);
-      if (open || photos.length) trackerMountEl.append(el("section", {className: "field"},
+      if (open || photos.length || recordings.length) trackerMountEl.append(el("section", {className: "field"},
+        ...recordings.map((item, index) => mediaControl(sess.case_id, sess.token, item, t("playRecording") + (recordings.length > 1 ? " " + (index + 1) : ""))),
         ...photos.map((item, index) => mediaControl(sess.case_id, sess.token, item, t("viewScenePhoto") + " " + (index + 1))),
         open && photos.length < 4 ? scenePhotoInput((files) => {
           pendingPhotos = files.slice(0, 4 - photos.length);
@@ -1435,6 +1455,9 @@ export function mountCallerView(container, routeInfo = {}) {
         renderTrackerShell();
       }
       joinCallerVoice(session);
+      if (!callerMuted) {
+        void ensureCallerMicReady().catch(() => {});
+      }
       if (preview) {
         callAttachment = { id: recordingId, clip: preview };
         void attachCallRecording(session);

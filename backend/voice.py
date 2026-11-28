@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+try:
+    import audioop
+except ImportError:
+    audioop = None
 import io
 import json
 import os
@@ -38,8 +42,28 @@ def _pcm16_rms(chunk: bytes) -> float:
     n = len(chunk) // 2
     if n == 0:
         return 0.0
+    if audioop is not None:
+        return float(audioop.rms(chunk[: n * 2], 2))
     samples = memoryview(chunk)[: n * 2].cast("h")
     return (sum(s * s for s in samples) / n) ** 0.5
+
+
+def enqueue_peer_audio(peer: WebSocket | None, chunk: bytes) -> None:
+    """Queue live PCM audio for the peer without stalling the sender's receive loop."""
+    if peer is None:
+        return
+    q = getattr(peer.state, "audio_out_queue", None)
+    if q is None:
+        return
+    if q.full():
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+    try:
+        q.put_nowait(chunk)
+    except asyncio.QueueFull:
+        pass
 
 
 async def relay_voice(peer: WebSocket | None, data: bytes | dict):
@@ -278,6 +302,8 @@ async def handle_voice(ws: WebSocket) -> None:
     connection: tuple[str, str] | None = None
     partial_task: asyncio.Task | None = None
     worker_task: asyncio.Task | None = None
+    sender_task: asyncio.Task | None = None
+    audio_out_queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=10)
     utterance_queue: asyncio.Queue[tuple[bytes, int, int, bool, str | None] | None] = asyncio.Queue()
     try:
         join = await asyncio.wait_for(ws.receive_json(), timeout=12)
@@ -297,6 +323,7 @@ async def handle_voice(ws: WebSocket) -> None:
             if previous is not None and previous.state.voice_token != token:
                 raise HTTPException(409, "This voice role is connected in another tab.")
             ws.state.voice_token = token
+            ws.state.audio_out_queue = audio_out_queue
             PEERS[connection] = ws
             if role == "caller":
                 conn.execute("UPDATE cases SET reconnect_requested = 0 WHERE case_id = ?", (case["case_id"],))
@@ -309,7 +336,23 @@ async def handle_voice(ws: WebSocket) -> None:
             except (OSError, RuntimeError, WebSocketDisconnect):
                 pass
         await ws.send_json({"type": "ready"})
+        if role == "caller" and case_id in TALKING_DISPATCHERS:
+            await ws.send_json({"type": "conversation", "joined": True})
+
+        async def _audio_sender() -> None:
+            while True:
+                pkt = await audio_out_queue.get()
+                if pkt is None:
+                    break
+                try:
+                    await ws.send_bytes(pkt)
+                except (OSError, RuntimeError, WebSocketDisconnect):
+                    break
+
+        sender_task = asyncio.create_task(_audio_sender())
         other = "dispatcher" if role == "caller" else "caller"
+        asr_provider, _, _, _ = resolve_asr_mode()
+        partial_step = 96000 if asr_provider == "openai_compat" else 40000
         call_start_ms = int(time.monotonic() * 1000)
         active = False
         turn_start_ms = 0
@@ -372,12 +415,19 @@ async def handle_voice(ws: WebSocket) -> None:
                         continue
 
                     if transcript:
+                        saved_recording_id = recording_id
+                        if not receipt and len(audio) >= 6400:
+                            try:
+                                saved_recording_id, _ = await asyncio.to_thread(store_voice_note, case_id, None, audio)
+                            except ValueError:
+                                pass
+
                         def persist_turn():
                             with db_conn() as conn:
                                 return add_turn_tx(
                                     conn, case_id, "caller", "voice", transcript,
                                     start_ms=s_ms, end_ms=e_ms, assess_fn=None,
-                                    recorded_note=receipt, recording_id=recording_id,
+                                    recorded_note=receipt or bool(saved_recording_id), recording_id=saved_recording_id,
                                 )
 
                         turn = await asyncio.to_thread(persist_turn)
@@ -408,6 +458,8 @@ async def handle_voice(ws: WebSocket) -> None:
                             rev = await asyncio.to_thread(reassess_live)
                             if rev is not None:
                                 await relay_voice(PEERS.get((case_id, other)), {"type": "case_updated", "revision": rev})
+                        elif saved_recording_id:
+                            await relay_voice(peer_sock, {"type": "case_updated", "revision": 0})
                     elif receipt:
                         await ws.send_json({"type": "turn_saved"})
                 except (OSError, RuntimeError, WebSocketDisconnect):
@@ -425,7 +477,7 @@ async def handle_voice(ws: WebSocket) -> None:
             chunk = message.get("bytes")
             if chunk is not None:
                 if active and len(chunk) % 2 == 0:
-                    await relay_voice(peer, chunk)
+                    enqueue_peer_audio(peer, chunk)
                     if role == "caller":
                         if len(pcm_buffer) + len(chunk) <= MAX_VOICE_BYTES:
                             pcm_buffer.extend(chunk)
@@ -451,10 +503,8 @@ async def handle_voice(ws: WebSocket) -> None:
                                 silence_bytes += len(chunk)
 
                         if in_speech:
-                            provider, _, _, _ = resolve_asr_mode()
-                            partial_step = 96000 if provider == "openai_compat" else 40000
                             if (
-                                provider != "stub"
+                                asr_provider != "stub"
                                 and len(speech_buf) - last_partial_bytes >= partial_step
                                 and (partial_task is None or partial_task.done())
                             ):
@@ -489,6 +539,7 @@ async def handle_voice(ws: WebSocket) -> None:
                     active = False
                     pcm_buffer.clear()
                 await ws.send_json({"type": "conversation", "joined": joined})
+                await relay_voice(peer, {"type": "conversation", "joined": joined})
             elif cmd == "turn_start":
                 if role == "dispatcher" and case_id not in TALKING_DISPATCHERS:
                     continue
@@ -540,6 +591,16 @@ async def handle_voice(ws: WebSocket) -> None:
     finally:
         if partial_task is not None and not partial_task.done():
             partial_task.cancel()
+        if sender_task is not None:
+            try:
+                audio_out_queue.put_nowait(None)
+            except asyncio.QueueFull:
+                sender_task.cancel()
+            else:
+                try:
+                    await asyncio.wait_for(sender_task, timeout=0.5)
+                except Exception:
+                    sender_task.cancel()
         if worker_task is not None:
             utterance_queue.put_nowait(None)
             try:

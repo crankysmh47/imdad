@@ -215,10 +215,25 @@ html[dir="rtl"] .voice-state-label {
   gap: 6px;
 }
 
+.voice-strip-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .voice-controls {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-controls .case-attachment {
+  width: 200px;
+  height: 34px;
+  max-height: 34px;
 }
 
 .voice-badge-btn {

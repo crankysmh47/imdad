@@ -591,6 +591,8 @@ async def voice(ws: WebSocket):
         if role == "caller":
             case["reconnect_requested"] = False
         await ws.send_json({"type": "ready"})
+        if role == "caller" and case["case_id"] in TALKING_DISPATCHERS:
+            await ws.send_json({"type": "conversation", "joined": True})
         other = "dispatcher" if role == "caller" else "caller"
         active = False
         recorded = bytearray()
@@ -619,6 +621,7 @@ async def voice(ws: WebSocket):
                     TALKING_DISPATCHERS.discard(case["case_id"])
                     active = False
                 await ws.send_json({"type": "conversation", "joined": joined})
+                await relay_voice(peer, {"type": "conversation", "joined": joined})
             elif command == "turn_start":
                 active = True
                 recorded.clear()
