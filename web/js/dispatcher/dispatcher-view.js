@@ -289,7 +289,9 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       mapUnits.push({ ...a, start: a.crew_gps.point, busy: true, source: "gps" });
     }
     const latestActiveAssign = [...(caseView.assignments || [])].reverse().find((a) => a.status !== "declined" && a.status !== "cleared");
-    const targetPin = caseView.pin || st.dispatcher.localPins[caseView.case_id] || null;
+    const suggestion = caseView.location_suggestion;
+    const suggestedPin = !caseView.pin_confirmed && suggestion?.name ? suggestion.reference : null;
+    const targetPin = caseView.pin || suggestedPin || lastLocatingTarget?.coords || null;
 
     const assignedRoute = latestActiveAssign && assignmentRoute(latestActiveAssign);
     if (assignedRoute) {
@@ -319,7 +321,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           typeLabel: (caseView.assessment?.tags || []).join(" / ") || tStatus(caseView.status),
           place: caseView.spoken_scene || caseView.assessment?.place_text || lastLocatingTarget?.name || landmark?.name || "Scene pin",
           sourceLabel: caseView.spoken_scene && !caseView.pin_confirmed
-            ? t("sourceGazetteer") : caseView.pin ? t("sourceApi") : t("sourceLocalPin"),
+            ? t("sourceGazetteer") : caseView.pin ? t("sourceApi") : t("locationApproximate"),
         }
       : null;
 
@@ -335,8 +337,9 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   function triggerLocatingForCase(caseView, { force = false, phraseOverride = null, variant = "full" } = {}) {
     if (!caseView || !mapEngine || destroyed) return;
     const latestCallerTurn = [...(caseView.turns || [])].reverse().find((tr) => tr.role === "caller");
-    const textToScan = phraseOverride || latestCallerTurn?.text || caseView.assessment?.place_text || "";
-    const locateKey = `${caseView.case_id}:${caseView.pin?.join(",") || ""}:${textToScan}`;
+    const suggestion = caseView.location_suggestion;
+    const textToScan = phraseOverride || suggestion?.evidence || caseView.assessment?.place_text || latestCallerTurn?.text || "";
+    const locateKey = `${caseView.case_id}:${(caseView.pin || suggestion?.reference)?.join(",") || ""}:${textToScan}`;
     if (!force && locateKey === lastLocatedKey) return;
     lastLocatedKey = locateKey;
 
@@ -354,7 +357,9 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         source: "api",
         confirmed: caseView.pin_confirmed,
       };
-    } else if (gazMatch.best) {
+    } else if (!phraseOverride && suggestion?.name && Array.isArray(suggestion.reference)) {
+      target = { name: suggestion.name, coords: suggestion.reference, source: "gazetteer" };
+    } else if ((!suggestion || phraseOverride) && gazMatch.best) {
       target = {
         name: [gazMatch.best.entry.name, gazMatch.best.qualifier].filter(Boolean).join(" · "),
         coords: gazMatch.best.reference,
@@ -364,6 +369,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     mapChrome?.renderLocatingFrame(null);
     lastLocatingTarget = target;
+    renderSelectedCaseOnMap();
+    renderAnalysis();
     locatingCtrl.start({
       phrase: gazMatch.best?.matchedAlias || target?.name || textToScan.slice(0, 32),
       target,
@@ -445,6 +452,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       locatingCtrl.cancel();
       mapEngine?.stopMotion();
       lastLocatingTarget = null;
+      pendingDropLocalPin = false;
     }
     drawerOpen = false;
     if (queuePane) queuePane.setDrawerOpen(false);
@@ -464,7 +472,10 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       loadingCaseId = null;
       if (st.dispatcher.caseDetails[caseId] !== previous) return;
       const changed = JSON.stringify(data) !== JSON.stringify(previous);
-      if (!changed) return;
+      if (!changed) {
+        if (runLocating && switching) triggerLocatingForCase(data);
+        return;
+      }
       setCaseDetail(data);
       patchDispatcher({ lastLatencyMs: latencyMs, connectionStatus: "connected" });
       bindVoiceToSelectedCase();
@@ -537,6 +548,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         renderAnalysis();
         renderSelectedCaseOnMap();
         bindVoiceToSelectedCase();
+        if (!pendingDropLocalPin && !getState().dispatcher.localPins[selected]) triggerLocatingForCase(detail);
       }
     } catch (err) {
       handleApiError(err);
@@ -620,8 +632,11 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
   function handleMapClick(coords) {
     if (locatingCtrl.isActive()) {
-      locatingCtrl.skip();
-      return;
+      if (!pendingDropLocalPin) {
+        locatingCtrl.skip();
+        return;
+      }
+      locatingCtrl.cancel();
     }
     if (!pendingDropLocalPin) return;
     pendingDropLocalPin = false;
@@ -884,6 +899,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           const localPins = { ...getState().dispatcher.localPins };
           delete localPins[caseId];
           patchDispatcher({ localPins });
+          renderSelectedCaseOnMap();
           renderAnalysis();
         }
       },
@@ -943,7 +959,14 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         const updated = await runCaseAction(action, { reason }, { undoAction: undo });
         if (updated) analysisPane.clearReasons();
       },
+      onPickMapPin: () => {
+        pendingDropLocalPin = true;
+        locatingCtrl.cancel();
+        setMobileTabFn?.("map");
+        pushToast({ message: t("clickMapForPin") });
+      },
       onSetLocalPin: (coords) => {
+        pendingDropLocalPin = false;
         const cid = getState().dispatcher.selectedCaseId;
         if (!cid) return;
         patchDispatcher({ localPins: { ...getState().dispatcher.localPins, [cid]: coords } });
