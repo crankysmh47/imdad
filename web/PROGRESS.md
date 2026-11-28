@@ -9,7 +9,7 @@ Last verified: 2026-11-28 (Design restoration in progress)
 - [x] **DONE** Step (c): Landing page (`Nida-Grid`) split layout restoration (`landing-view.js`, `views.css`)
 - [x] **DONE** Step (d): Civilian page (`Report an incident` + Voice message / Talk to rescue + 5 chips + tracker) (`caller-view.js`)
 - [x] **DONE** Step (e): Dispatcher page head + `Incoming reports` queue table + light login (`queue-pane.js` ready; wired into light shell in Step (g))
-- [ ] **TODO** Step (f): Crew mobile, Legal, and Credits pages inside restored shell
+- [x] **DONE** Step (f): Crew mobile, Legal, and Credits pages inside restored shell (`crew-view.js`, `legal-views.js`)
 - [ ] **TODO** Step (g): Light-theme Dispatcher workbench (deep-green voice strip, brand 3D map, locating animation, thick-ruled analysis panel)
 - [ ] **TODO** Step (h): Dead-code cleanup, unit tests, `checks/smoke.py`, and screenshot fidelity loop
 
