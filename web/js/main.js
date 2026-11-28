@@ -57,14 +57,20 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
   document.getElementById("main-content")?.focus();
 });
 
+const toastNodes = new Map();
+
 function renderToasts() {
   if (!toastRoot) return;
-  clearNode(toastRoot);
   const toasts = getState().toasts;
+  const active = new Set(toasts.map((item) => item.id));
+  for (const [id, node] of toastNodes) {
+    if (!active.has(id)) { node.remove(); toastNodes.delete(id); }
+  }
   for (const item of toasts) {
+    if (toastNodes.has(item.id)) continue;
     const node = el(
       "div",
-      { className: `toast toast-${item.tone || "neutral"}`, role: "status" },
+      { className: `toast toast-${item.tone || "neutral"} motion-toast-in`, role: "status" },
       el("span", {}, item.message),
       el(
         "div",
@@ -96,6 +102,7 @@ function renderToasts() {
         )
       )
     );
+    toastNodes.set(item.id, node);
     toastRoot.appendChild(node);
   }
 }

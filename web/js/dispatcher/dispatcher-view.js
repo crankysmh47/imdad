@@ -58,7 +58,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   let lastLocatedKey = null;
   let lastLocatingTarget = null;
   let pendingDropLocalPin = false;
-  let activeAnimateRouteUnitId = null;
   let polling = false;
 
   const locatingCtrl = createLocatingController({
@@ -73,7 +72,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         if (run.reducedMotion || run.skipped) {
           mapEngine.flyLock(run.target.coords);
         }
-        renderSelectedCaseOnMap({ ripple: true });
+        renderSelectedCaseOnMap();
         renderAnalysis();
       }
     },
@@ -250,7 +249,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     return st.selectedCaseId ? st.caseDetails[st.selectedCaseId] || null : null;
   }
 
-  function renderSelectedCaseOnMap({ ripple = false } = {}) {
+  function renderSelectedCaseOnMap() {
     if (!mapEngine || destroyed) return;
     const st = getState();
     const caseView = getSelectedCase();
@@ -294,7 +293,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       route = {
         ...assignedRoute,
         label: assignedRoute.simulated ? t("routeSimulatedLabel") : latestActiveAssign.source === "cached" ? t("routeCachedLabel") : t("routeOsrmLabel"),
-        animateUnit: !latestActiveAssign.crew_gps && (latestActiveAssign.status === "en_route" || activeAnimateRouteUnitId === latestActiveAssign.unit_id),
         unit: latestActiveAssign,
       };
     } else if (targetPin && st.health.mode === "fixture") {
@@ -304,7 +302,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           coords: buildSimulatedRoute(chosen.start, targetPin, 28),
           simulated: true,
           label: t("routeSimulatedLabel"),
-          animateUnit: false,
           unit: chosen,
         };
       }
@@ -313,6 +310,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const landmark = caseView.pin ? nearestLandmark(caseView.pin, gazetteerEntries) : null;
     const incident = targetPin
       ? {
+          caseId: caseView.case_id,
+          confirmed: caseView.pin_confirmed,
           coords: targetPin,
           typeLabel: (caseView.assessment?.tags || []).join(" / ") || tStatus(caseView.status),
           place: caseView.spoken_scene || caseView.assessment?.place_text || lastLocatingTarget?.name || landmark?.name || "Scene pin",
@@ -328,7 +327,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       localPin: st.dispatcher.localPins[caseView.case_id] || null,
       units: mapUnits,
       route,
-      ripple,
     });
   }
 
@@ -579,6 +577,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     if (!token || !caseId) return null;
 
     const actionId = uuid();
+    const routingChrome = caseId === st.dispatcher.selectedCaseId && ["confirm_pin", "approve"].includes(action) ? mapChrome : null;
+    if (routingChrome) routingChrome.setNotice(t(action === "confirm_pin" ? "routingUnits" : "routingAssignment"));
     try {
       const { data } = await api.caseAction(caseId, token, { action, action_id: actionId, ...extra });
       if (destroyed) return null;
@@ -586,7 +586,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       patchDispatcher({ conflict: null });
       renderQueue();
       renderAnalysis();
-      renderSelectedCaseOnMap({ ripple: action === "confirm_pin" || action === "approve" });
+      renderSelectedCaseOnMap();
       if (undoAction) {
         pushToast({
           message: `Case ${action}d.`,
@@ -598,6 +598,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     } catch (err) {
       handleApiError(err);
       return null;
+    } finally {
+      if (routingChrome === mapChrome) routingChrome?.setNotice("");
     }
   }
 
@@ -632,7 +634,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     if (!caseId) return;
     const nextLocal = { ...getState().dispatcher.localPins, [caseId]: coords };
     patchDispatcher({ localPins: nextLocal });
-    renderSelectedCaseOnMap({ ripple: true });
+    renderSelectedCaseOnMap();
     renderAnalysis();
     pushToast({ message: t("manualPinNote") });
   }
@@ -670,6 +672,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     const connText = el("span", {}, t("connected"));
     const connLatency = el("span", { className: "mono" }, "");
+    let lastConnection = "connected";
+    let showRecoveryUntil = 0;
     const connPill = el(
       "span",
       { className: "disp-conn-pill hidden", dataset: { status: "connected" } },
@@ -904,7 +908,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         }
         analysisPane.setSendingDispatch(true);
         renderAnalysis();
-        activeAnimateRouteUnitId = unit.unit_id;
         const payload = {
           unit_id: unit.unit_id,
           capability: unit.capability,
@@ -948,7 +951,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         const cid = getState().dispatcher.selectedCaseId;
         if (!cid) return;
         patchDispatcher({ localPins: { ...getState().dispatcher.localPins, [cid]: coords } });
-        renderSelectedCaseOnMap({ ripple: true });
+        renderSelectedCaseOnMap();
         renderAnalysis();
         if (mapEngine) mapEngine.flyLock(coords);
       },
@@ -1081,7 +1084,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       if (queuePane) queuePane.tickTimers();
       if (analysisPane) analysisPane.tickTimer();
       const d = getState().dispatcher;
-      connPill.classList.toggle("hidden", d.connectionStatus === "connected");
+      const status = d.connectionStatus;
+      if (status !== lastConnection) {
+        showRecoveryUntil = status === "connected" ? Date.now() + 2000 : 0;
+        lastConnection = status;
+      }
+      connPill.classList.toggle("hidden", status === "connected" && Date.now() >= showRecoveryUntil);
       connPill.dataset.status = d.connectionStatus;
       connText.textContent =
         d.connectionStatus === "connected" ? t("connected") : d.connectionStatus === "reconnecting" ? t("reconnecting") : t("disconnected");
@@ -1108,7 +1116,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       const rec = suggestedDispatchUnit(cv);
       const unit = cv.candidates.find((c) => c.unit_id === st.selectedUnitId) || rec;
       if (unit && cv.assessment?.revision != null && unit.capability === rec?.capability) {
-        activeAnimateRouteUnitId = unit.unit_id;
         runCaseAction("approve", { unit_id: unit.unit_id, capability: unit.capability, revision: cv.assessment.revision });
       } else {
         pushToast({ message: t("manualOverridePlaceholder") });
@@ -1129,7 +1136,11 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     if (destroyed) return;
     if (topic === "prefs" && voiceStrip) {
       voiceStrip.refreshPrefs();
-      if (getState().reducedMotion) { mapEngine?.stopMotion?.(); if (locatingCtrl.isActive()) locatingCtrl.skip(); }
+      if (getState().reducedMotion) {
+        mapEngine?.stopMotion?.();
+        queuePane?.stopMotion();
+        if (locatingCtrl.isActive()) locatingCtrl.skip();
+      }
     }
   });
 

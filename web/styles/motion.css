@@ -1,0 +1,157 @@
+/* One-shot transitions tied to confirmed updates. Leaflet position layers keep their own transforms. */
+:root {
+  --motion-distance: 8px;
+  --motion-route-time: 620ms;
+  --motion-route-glint: #eab84a;
+}
+
+[dir="rtl"] { --motion-distance: -8px; }
+
+.route-backdrop { stroke: #153a32; }
+.route-ink { stroke: #215e46; }
+.route-ink-enter { animation: route-ink-in var(--motion-route-time) var(--ease-out); }
+.route-trace {
+  stroke: var(--motion-route-glint);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: route-draw var(--motion-route-time) cubic-bezier(.2,.65,.32,1) both;
+}
+.map-route-label { animation: route-label-in var(--motion-route-time) var(--ease-out); }
+
+@keyframes route-draw {
+  0% { stroke-dashoffset: 1; opacity: .8; }
+  78% { stroke-dashoffset: 0; opacity: .92; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes route-ink-in {
+  0% { opacity: .18; }
+  100% { opacity: 1; }
+}
+@keyframes route-label-in {
+  0%, 50% { opacity: 0; }
+  100% { opacity: var(--route-label-opacity, .9); }
+}
+
+.civilian-pin-wrap.is-new-pin .civilian-pin-ripple,
+.ng-pin-ripple.is-running { animation: pin-halo 680ms var(--ease-out); }
+.civilian-pin-wrap:has(.is-witness) .civilian-pin-ripple { border-color: #308879; border-radius: 50%; }
+.civilian-pin-wrap.is-new-pin .civilian-pin-dot,
+.motion-pin-drop { animation: pin-settle 310ms var(--ease-out); }
+.map-unit-live { stroke: #fbfbf3; stroke-width: 2.5px; }
+.map-unit-arrived { animation: unit-arrived 670ms var(--ease-out); }
+.ng-unit-badge.is-live { border-width: 2px; border-color: var(--safe); box-shadow: 0 0 0 3px var(--safe-tint); }
+
+@keyframes pin-halo {
+  from { opacity: .84; transform: scale(.8); }
+  to { opacity: 0; transform: scale(3.15); }
+}
+@keyframes pin-settle {
+  0% { opacity: .2; transform: translateY(-10px) scale(.84); }
+  75% { opacity: 1; transform: translateY(0) scale(1.14); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes unit-arrived {
+  0%, 100% { stroke-width: 3px; }
+  42% { stroke-width: 10px; }
+}
+
+.motion-incoming-row > td,
+.motion-incoming-call > td,
+.motion-new-update,
+.motion-crew-update,
+.motion-unit-pick {
+  animation: motion-event-wash 700ms var(--ease-out);
+}
+.motion-incoming-call > td:first-child {
+  border-inline-start: 3px solid var(--amber);
+}
+.reports-table tr > td, .tracker-step, .unit-row {
+  transition: background-color 170ms var(--ease-out), color 170ms var(--ease-out), border-color 170ms var(--ease-out);
+}
+@keyframes motion-event-wash {
+  from { background-color: var(--amber-tint); }
+}
+
+.tracker-meter {
+  --progress-fraction: 0;
+  position: relative;
+  margin-block-end: 8px;
+  background: var(--bg-table-head);
+}
+.tracker-meter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, #298677, #315e50 78%, var(--amber));
+  transform: scaleX(var(--progress-fraction));
+  transform-origin: left;
+  transition: transform 450ms var(--ease-out);
+}
+[dir="rtl"] .tracker-meter::after {
+  background: linear-gradient(270deg, #298677, #315e50 78%, var(--amber));
+  transform-origin: right;
+}
+.tracker-meter .tracker-progress-fill { margin: 0; opacity: 0; }
+
+.motion-status-in,
+.case-attachment:not(.hidden),
+.motion-toast-in,
+.disp-conn-pill:not(.hidden) { animation: motion-in 220ms var(--ease-out) both; }
+.tracker-summary .motion-connection { animation: motion-event-wash 400ms var(--ease-out); }
+.motion-photo-selection:not(:empty) { animation: motion-in 220ms var(--ease-out) both; }
+.scene-photo-previews { display: flex; flex-wrap: wrap; gap: 5px; }
+.scene-photo-previews:empty { display: none; }
+.scene-photo-previews img {
+  animation: motion-pop 220ms var(--ease-out) both;
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.voice-strip[data-joined="true"] .voice-signal-dot { background: #a5d3a5; }
+.voice-conversation .btn:first-child[data-waiting="true"] {
+  background: var(--amber);
+  color: var(--amber-ink);
+  animation: motion-pop 230ms var(--ease-out);
+}
+.caller-record.is-recording {
+  background: var(--rust);
+  color: var(--rust-ink);
+  animation: motion-record 1250ms var(--ease-out) infinite;
+}
+#app-root > main { animation: motion-page-in 225ms var(--ease-out) both; }
+.btn:active:not(:disabled) { filter: brightness(.94); }
+
+@keyframes motion-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes motion-pop {
+  from { opacity: .4; transform: translateY(4px) scale(.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes motion-page-in {
+  from { opacity: .6; transform: translateX(var(--motion-distance)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes motion-record {
+  from { box-shadow: 0 0 0 0 rgb(158 62 38 / 35%); }
+  to { box-shadow: 0 0 0 7px rgb(158 62 38 / 0%); }
+}
+
+@media (max-width: 767px) {
+  .disp-workspace[data-mobile-tab="queue"] > .disp-pane-left,
+  .disp-workspace[data-mobile-tab="case"] > .disp-pane-right {
+    animation: motion-page-in 200ms var(--ease-out);
+  }
+  .disp-workspace[data-mobile-tab="map"] > .disp-pane-center {
+    animation: route-ink-in 200ms var(--ease-out);
+  }
+}
+
+html[data-reduced-motion="true"] .route-trace { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .route-trace { display: none; }
+}

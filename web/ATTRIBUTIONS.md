@@ -24,7 +24,6 @@ Nida-Grid is a **training prototype** for Rawalpindi and Islamabad dispatch desk
 - **OpenFreeMap** (https://openfreemap.org/) — Vector tile hosting (`https://tiles.openfreemap.org/planet`) and PBF glyph hosting (`https://tiles.openfreemap.org/fonts/`).
 - **OpenMapTiles** (https://openmaptiles.org/) — Vector tile schema.
 - **OpenStreetMap contributors** (https://www.openstreetmap.org/copyright) — Map data & road network, licensed under ODbL.
-- **CARTO Basemaps** (https://carto.com/attributions) — Fallback raster tiles when WebGL is disabled.
 
 ## Original Artwork & Local Data
 

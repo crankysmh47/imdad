@@ -36,13 +36,32 @@ export function fileBase64(file) {
 
 export function scenePhotoInput(onChoose) {
   const count = el("span", { className: "field-hint", role: "status" });
+  const previews = el("span", { className: "scene-photo-previews", "aria-hidden": "true" });
+  const previewUrls = new Set();
   return el("label", { className: "scene-photo-picker" },
     el("span", { className: "btn btn-compact", "aria-hidden": "true" }, t("scenePhotos")),
     el("input", { type: "file", className: "sr-only", "aria-label": t("scenePhotos"),
       accept: "image/jpeg,image/png,image/webp", multiple: true, onChange: (event) => {
         const files = [...event.target.files];
         count.textContent = files.length ? t("photoSelectionCount") + " " + Math.min(files.length, 4) : "";
+        previewUrls.forEach((url) => URL.revokeObjectURL(url));
+        previewUrls.clear();
+        previews.replaceChildren();
+        for (const file of files.slice(0, 4)) {
+          if (file.size > 4 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) continue;
+          const src = URL.createObjectURL(file);
+          previewUrls.add(src);
+          const img = el("img", { alt: "", decoding: "async" });
+          const release = () => {
+            previewUrls.delete(src);
+            URL.revokeObjectURL(src);
+          };
+          img.onload = release;
+          img.onerror = () => { release(); img.remove(); };
+          img.src = src;
+          previews.appendChild(img);
+        }
         onChoose(files);
       } }),
-    count);
+    count, previews);
 }

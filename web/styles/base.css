@@ -686,10 +686,6 @@ html[dir="rtl"] .status-chip {
   font-family: var(--font-sans);
 }
 
-.brand-leaflet-host.brand-raster-muted .leaflet-tile-pane {
-  filter: sepia(0.22) saturate(0.45) brightness(1.02) contrast(0.92);
-}
-
 .brand-leaflet-host .leaflet-control-zoom a {
   border-radius: 0 !important;
   border-color: var(--line) !important;

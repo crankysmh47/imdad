@@ -29,6 +29,7 @@ import { t, tStatus } from "../core/i18n.js";
 import { fileBase64, mediaControl, scenePhotoInput } from "../core/case-media.js";
 import { api } from "../core/api.js";
 import { getState, setSession, pushToast } from "../core/store.js";
+import { createMapMotion } from "../core/map-motion.js";
 import { initBrandLeafletMap } from "../core/brand-map-2d.js";
 import { renderShell } from "./shell.js";
 import { createAudioCapture } from "../audio/audio-capture.js";
@@ -48,7 +49,9 @@ export function mountCallerView(container, routeInfo = {}) {
   let brandMapHandle = null;
   let sceneMarker = null;
   let witnessMarker = null;
-  let routeGroup = null;
+  let mapMotion = null;
+  let trackerTimeline = null;
+  let playCallJoin = false;
   let framedTracker = false;
   let pollingTracker = false;
   let trackerSummary = null;
@@ -218,6 +221,10 @@ export function mountCallerView(container, routeInfo = {}) {
   let voiceUiMount = null;
 
   function teardownShellAndMap() {
+    mapMotion?.destroy();
+    mapMotion = null;
+    trackerTimeline = null;
+    playCallJoin = false;
     if (brandMapHandle) {
       brandMapHandle.destroy();
       brandMapHandle = null;
@@ -228,7 +235,6 @@ export function mountCallerView(container, routeInfo = {}) {
     }
     sceneMarker = null;
     witnessMarker = null;
-    routeGroup = null;
   }
 
   function cleanupPoll() {
@@ -246,11 +252,11 @@ export function mountCallerView(container, routeInfo = {}) {
     voiceTimerStart = null;
   }
 
-  function makeBrandPinIcon(kind) {
+  function makeBrandPinIcon(kind, animate = true) {
     const L = window.L;
     return L.divIcon({
       className: "",
-      html: `<div class="civilian-pin-wrap"><span class="civilian-pin-ripple"></span><span class="civilian-pin-dot ${kind === "witness" ? "is-witness" : "is-scene"}"></span></div>`,
+      html: `<div class="civilian-pin-wrap${animate ? " is-new-pin" : ""}"><span class="civilian-pin-ripple"></span><span class="civilian-pin-dot ${kind === "witness" ? "is-witness" : "is-scene"}"></span></div>`,
       iconSize: [24, 24],
       iconAnchor: [12, 12],
     });
@@ -259,19 +265,21 @@ export function mountCallerView(container, routeInfo = {}) {
   function syncIntakeMapMarkers() {
     if (!brandMapHandle || !window.L) return;
     const map = brandMapHandle.map;
-    if (sceneMarker) {
+    if (scenePin && !sceneMarker?.getLatLng().equals([scenePin[1], scenePin[0]])) {
+      if (sceneMarker) map.removeLayer(sceneMarker);
+      sceneMarker = window.L.marker([scenePin[1], scenePin[0]], { icon: makeBrandPinIcon("scene"), zIndexOffset: 100 }).addTo(map);
+    } else if (!scenePin && sceneMarker) {
       map.removeLayer(sceneMarker);
       sceneMarker = null;
     }
-    if (witnessMarker) {
+
+    if (witnessPin) {
+      const position = [witnessPin[1], witnessPin[0]];
+      if (witnessMarker) witnessMarker.setLatLng(position);
+      else witnessMarker = window.L.marker(position, { icon: makeBrandPinIcon("witness") }).addTo(map);
+    } else if (witnessMarker) {
       map.removeLayer(witnessMarker);
       witnessMarker = null;
-    }
-    if (scenePin) {
-      sceneMarker = window.L.marker([scenePin[1], scenePin[0]], { icon: makeBrandPinIcon("scene") }).addTo(map);
-    }
-    if (witnessPin) {
-      witnessMarker = window.L.marker([witnessPin[1], witnessPin[0]], { icon: makeBrandPinIcon("witness") }).addTo(map);
     }
   }
 
@@ -407,6 +415,7 @@ export function mountCallerView(container, routeInfo = {}) {
   function syncVoiceInlineUi() {
     if (recordButton) {
       recordButton.disabled = noteStarting || submitting;
+      recordButton.classList.toggle("is-recording", noteRecording);
       recordButton.lastChild.textContent = t(noteRecording ? "voiceMsgStop" : noteUrl ? "voiceRecordAgain" : "voiceMsgRecord");
     }
     if (voiceUiMount) renderInlineVoicePanel(voiceUiMount);
@@ -840,7 +849,6 @@ export function mountCallerView(container, routeInfo = {}) {
       scaleControl: true,
       attributionControl: true,
       interactive: true,
-      localAtlas: true,
     });
     brandMapHandle.map.on("click", (evt) => {
       const pt = [Number(evt.latlng.lng.toFixed(5)), Number(evt.latlng.lat.toFixed(5))];
@@ -914,6 +922,14 @@ export function mountCallerView(container, routeInfo = {}) {
     );
 
     trackerSummary = el("section", { className: "tracker-summary", "aria-live": "polite" }, t("trackerLoading"));
+    const nativeProgress = el("progress", {
+      className: "tracker-progress-fill", max: TIMELINE_STEPS.length, value: 0, "aria-label": t("caseProgress"),
+    });
+    const meter = el("div", { className: "tracker-meter" }, nativeProgress);
+    const steps = TIMELINE_STEPS.map((status) => el("div", { className: "tracker-step", role: "listitem" }, tStatus(status)));
+    const timeline = el("div", { className: "tracker-progress hidden" }, meter,
+      el("div", { className: "tracker-steps", role: "list", "aria-label": t("caseProgress") }, ...steps));
+    trackerTimeline = { timeline, meter, nativeProgress, steps };
     trackerStale = el("p", { className: "notice notice-amber hidden", role: "status" }, t("trackerStale"));
     trackerMountEl = el("div", { className: "intake-form-col" });
 
@@ -928,7 +944,7 @@ export function mountCallerView(container, routeInfo = {}) {
       "main",
       { className: "page-container", id: "main-content", tabindex: "-1" },
       pageHead,
-      el("div", { className: "caller-stack" }, mapPanel, trackerSummary, trackerStale, trackerMountEl)
+      el("div", { className: "caller-stack" }, mapPanel, trackerSummary, timeline, trackerStale, trackerMountEl)
     );
 
     container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
@@ -940,9 +956,8 @@ export function mountCallerView(container, routeInfo = {}) {
       scaleControl: true,
       attributionControl: true,
       interactive: true,
-      localAtlas: true,
     });
-    routeGroup = window.L.layerGroup().addTo(brandMapHandle.map);
+    mapMotion = createMapMotion(brandMapHandle.map);
     brandMapHandle.map.on("click", ({ latlng }) => {
       const sess = callerSession();
       if (!sess || sess.isTracking || !activeCaseView || activeCaseView.assignments?.length ||
@@ -964,11 +979,17 @@ export function mountCallerView(container, routeInfo = {}) {
     try {
       const { data } = await api.getCase(sess.case_id, sess.token);
       if (destroyed || callerSession() !== sess) return;
-      trackerStale?.classList.add("hidden");
+      if (trackerStale && !trackerStale.classList.contains("hidden")) {
+        trackerStale.classList.add("hidden");
+        const summary = trackerSummary?.querySelector(".tracker-status");
+        summary?.classList.add("motion-connection");
+        summary?.addEventListener("animationend", () => summary.classList.remove("motion-connection"), { once: true });
+      }
       const nextKey = JSON.stringify(data);
       const focused = trackerMountEl?.contains(document.activeElement) || voiceListening;
       if (trackerKey === nextKey && (focused || trackerControlsKey === nextKey)) return;
       trackerKey = nextKey;
+      if (data.dispatcher_joined && activeCaseView && !activeCaseView.dispatcher_joined) playCallJoin = true;
       activeCaseView = data;
       if (data.assignments?.length || ["closed", "referred"].includes(data.status)) pendingPin = null;
       if (["closed", "referred"].includes(data.status) && gps.enabled) gps.stop(false);
@@ -1011,8 +1032,9 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   function updateTrackerMap(cv, frame = false) {
-    if (!brandMapHandle || !window.L || !cv || !routeGroup) return;
-    routeGroup.clearLayers();
+    if (!brandMapHandle || !mapMotion || !cv) return;
+    const markers = [];
+    const routes = [];
     if (mapCityEl) mapCityEl.textContent = (cv.desk || "rawalpindi").toUpperCase();
     const pin = pendingPin || cv.pin;
     if (legendCoordEl) legendCoordEl.textContent = pin ? formatCoord(pin, 5) : "--";
@@ -1020,30 +1042,43 @@ export function mountCallerView(container, routeInfo = {}) {
     const pts = [];
     if (Array.isArray(pin)) {
       const label = t(cv.spoken_scene && !cv.pin_confirmed && !pendingPin ? "voiceSuggestedPin" : "legendScene");
-      window.L.marker([pin[1], pin[0]], { icon: makeBrandPinIcon("scene"), title: label, zIndexOffset: 100 }).addTo(routeGroup);
+      markers.push({
+        id: "scene", point: pin, style: JSON.stringify([pin, cv.pin_confirmed, label]),
+        create: (position) => window.L.marker(position, { icon: makeBrandPinIcon("scene"), title: label, zIndexOffset: 100 }),
+      });
       pts.push([pin[1], pin[0]]);
     }
     const witness = cv.caller_gps?.point || cv.witness_pin;
     if (Array.isArray(witness)) {
-      window.L.marker([witness[1], witness[0]], { icon: makeBrandPinIcon("witness"), title: t(cv.caller_gps ? "gpsLive" : "witnessLabel") }).addTo(routeGroup);
+      const live = Boolean(cv.caller_gps);
+      markers.push({
+        id: "witness", point: witness, style: String(live), live,
+        create: (position, oldStyle) => window.L.marker(position, {
+          icon: makeBrandPinIcon("witness", oldStyle === undefined), title: t(live ? "gpsLive" : "witnessLabel"),
+        }),
+      });
       pts.push([witness[1], witness[0]]);
     }
     for (const a of cv.assignments || []) {
-      const point = a.crew_gps?.point || (["arrived", "cleared"].includes(a.status) ? a.pin : a.start);
+      const live = Boolean(a.crew_gps);
+      const arrived = ["arrived", "cleared"].includes(a.status);
+      const point = a.crew_gps?.point || (arrived ? a.pin : a.start);
       if (Array.isArray(point)) {
-        const label = a.crew_gps ? t("gpsCrewLive") : t(["arrived", "cleared"].includes(a.status) ? "crewArrive" : "gpsCrewStart");
-        const marker = window.L.circleMarker([point[1], point[0]], { radius: a.crew_gps ? 9 : 6, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 }).addTo(routeGroup);
-        marker.bindTooltip(document.createTextNode(a.unit_id + " · " + label));
+        const label = t(live ? "gpsCrewLive" : arrived ? "crewArrive" : "gpsCrewStart");
+        markers.push({
+          id: "unit:" + a.assignment_id, point, style: [a.unit_id, label, live, arrived].join("|"), live,
+          create: (position) => window.L.circleMarker(position, {
+            radius: live ? 9 : 6, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95,
+            className: arrived ? "map-unit-arrived" : live ? "map-unit-live" : "",
+          }).bindTooltip(document.createTextNode(a.unit_id + " · " + label)),
+        });
         pts.push([point[1], point[0]]);
       }
       const route = assignmentRoute(a);
-      if (route) {
-        window.L.polyline(
-          route.coords.map(([lng, lat]) => [lat, lng]),
-          { color: "#215E46", weight: 3.5, dashArray: route.simulated ? "6 4" : undefined }
-        ).addTo(routeGroup);
-      }
+      if (route) routes.push({ ...route, id: a.assignment_id });
     }
+    mapMotion.syncRoutes(routes);
+    mapMotion.syncMarkers(markers);
     if (!pts.length || (framedTracker && !frame)) return;
     framedTracker = true;
     if (pts.length >= 2) brandMapHandle.map.fitBounds(pts, { padding: [44, 44], maxZoom: 15, animate: false });
@@ -1059,8 +1094,22 @@ export function mountCallerView(container, routeInfo = {}) {
       clearNode(trackerSummary);
       trackerSummary.append(
         el("span", { className: "tracker-case-id" }, t("caseNumber") + " ", bdiMono(humanId)),
-        el("h2", { className: "tracker-status" }, publicStatus)
+        el("h2", { className: "tracker-status motion-status-in" }, publicStatus)
       );
+    }
+    if (trackerTimeline) {
+      const { timeline, meter, nativeProgress, steps } = trackerTimeline;
+      const index = TIMELINE_STEPS.indexOf(cv.status);
+      timeline.classList.toggle("hidden", index < 0);
+      meter.style.setProperty("--progress-fraction", String((index + 1) / steps.length));
+      nativeProgress.value = index + 1;
+      nativeProgress.setAttribute("aria-valuetext", publicStatus);
+      steps.forEach((step, position) => {
+        step.classList.toggle("is-done", position < index);
+        step.classList.toggle("is-current", position === index);
+        if (position === index) step.setAttribute("aria-current", "step");
+        else step.removeAttribute("aria-current");
+      });
     }
     const updatedText = t("trackerUpdated") + " " + formatTimestamp(cv.updated_at);
     const time = trackerSummary.querySelector("time");
@@ -1080,8 +1129,6 @@ export function mountCallerView(container, routeInfo = {}) {
       trackerMountEl.appendChild(el("div", { className: "field-hint" }, "Loading case status..."));
       return;
     }
-
-    const stepIdx = TIMELINE_STEPS.indexOf(cv.status);
 
     updateTrackerSummary(cv);
 
@@ -1105,23 +1152,6 @@ export function mountCallerView(container, routeInfo = {}) {
             ) : null
           )
         : null,
-      el("div", { className: "tracker-progress" },
-        stepIdx >= 0 ? el("progress", {
-          className: "tracker-progress-fill",
-          max: TIMELINE_STEPS.length,
-          value: stepIdx + 1,
-          "aria-label": t("caseProgress"),
-          "aria-valuetext": tStatus(cv.status),
-        }) : null,
-        el(
-          "div",
-          { className: "tracker-steps", role: "list", "aria-label": t("caseProgress") },
-          ...TIMELINE_STEPS.map((stKey, idx) => {
-            const cls = idx < stepIdx ? "tracker-step is-done" : idx === stepIdx ? "tracker-step is-current" : "tracker-step";
-            return el("div", { className: cls, role: "listitem", "aria-current": idx === stepIdx ? "step" : null }, tStatus(stKey));
-          })
-        )
-      ),
       el(
         "div",
         { style: "display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:0.8125rem;color:var(--ink-2);" },
@@ -1294,6 +1324,8 @@ export function mountCallerView(container, routeInfo = {}) {
     // Two-way voice control for primary caller (not tracking links)
     if (!sess?.isTracking && !["closed", "referred"].includes(cv.status)) {
       trackerMountEl.appendChild(locationControl());
+      const joinClass = playCallJoin && cv.dispatcher_joined ? " motion-status-in" : "";
+      playCallJoin = false;
       const callStatus = !cv.dispatcher_joined
         ? cv.call_waiting
           ? el("span", { className: "field-hint", role: "status" }, t("dispatcherCallWaiting"))
@@ -1315,7 +1347,7 @@ export function mountCallerView(container, routeInfo = {}) {
       trackerMountEl.appendChild(
         el(
           "div",
-          { className: "voice-inline-box" },
+          { className: "voice-inline-box" + joinClass },
           el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" },
             el("strong", { style: "font-size:0.875rem;" }, t("voiceCallerTitle")),
             callStatus

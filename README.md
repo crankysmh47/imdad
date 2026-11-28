@@ -55,4 +55,4 @@ The browser connects to the configured backend for both HTTPS requests and voice
 
 ## External libraries and services
 
-The app uses FastAPI and Uvicorn, Python's SQLite bindings, Groq for Whisper Large V3 and GPT-OSS 120B, and OSRM for driving estimates. The frontend uses Leaflet and MapLibre with OpenStreetMap data, OpenFreeMap and OpenMapTiles vector tiles, and CARTO raster tiles. See [frontend attributions](web/ATTRIBUTIONS.md) for licenses and service details.
+The app uses FastAPI and Uvicorn, Python's SQLite bindings, Groq for Whisper Large V3 and GPT-OSS 120B, and OSRM for driving estimates. The frontend uses Leaflet and MapLibre with OpenStreetMap data, OpenFreeMap and OpenMapTiles vector tiles, and a bundled Twin Cities atlas. See [frontend attributions](web/ATTRIBUTIONS.md) for licenses and service details.

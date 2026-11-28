@@ -21,6 +21,7 @@ import { t, tStatus, tHazardKey, tHazardVal } from "../core/i18n.js";
 import { api } from "../core/api.js";
 import { navigate } from "../core/router.js";
 import { getState, setSession, pushToast } from "../core/store.js";
+import { createMapMotion } from "../core/map-motion.js";
 import { initBrandLeafletMap } from "../core/brand-map-2d.js";
 import { renderShell } from "./shell.js";
 import { liveLocation } from "../core/live-location.js";
@@ -31,7 +32,8 @@ export function mountCrewView(container) {
   let destroyed = false;
   let shellHandle = null;
   let brandMapHandle = null;
-  let routeGroup = null;
+  let mapMotion = null;
+  const displayedStatus = new Map();
   let framedAssignment = null;
   let pollTimer = null;
   let assignments = [];
@@ -57,6 +59,9 @@ export function mountCrewView(container) {
   document.addEventListener("visibilitychange", onVisibility);
 
   function teardown() {
+    mapMotion?.destroy();
+    mapMotion = null;
+    displayedStatus.clear();
     if (brandMapHandle) {
       brandMapHandle.destroy();
       brandMapHandle = null;
@@ -65,7 +70,6 @@ export function mountCrewView(container) {
       shellHandle.destroy();
       shellHandle = null;
     }
-    routeGroup = null;
     framedAssignment = null;
   }
 
@@ -245,7 +249,7 @@ export function mountCrewView(container) {
       attributionControl: true,
       interactive: true,
     });
-    routeGroup = window.L.layerGroup().addTo(brandMapHandle.map);
+    mapMotion = createMapMotion(brandMapHandle.map);
 
     pollInbox();
     cleanupPoll();
@@ -268,7 +272,7 @@ export function mountCrewView(container) {
       }
       if (nextCardKey !== cardKey) {
         cardKey = nextCardKey;
-        renderAssignmentCards();
+        if (!actionBusy) renderAssignmentCards();
       }
       updateCrewMap();
     } catch (err) {
@@ -325,6 +329,9 @@ export function mountCrewView(container) {
 
     for (const a of [...assignments].reverse()) {
       const humanId = formatHumanCaseId(a.case_id, sess?.desk);
+      const before = displayedStatus.get(a.assignment_id);
+      const statusChanged = (before != null && before !== a.status) || (before == null && a.status === "assigned");
+      displayedStatus.set(a.assignment_id, a.status);
       const hazards = a.hazards || {};
 
       const actionButtons = [];
@@ -366,7 +373,7 @@ export function mountCrewView(container) {
       listMountEl.appendChild(
         el(
           "article",
-          { className: "crew-card" },
+          { className: statusChanged ? "crew-card motion-crew-update" : "crew-card" },
           el(
             "div",
             { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" },
@@ -402,30 +409,33 @@ export function mountCrewView(container) {
   }
 
   function updateCrewMap() {
-    if (!brandMapHandle || !routeGroup || !window.L) return;
-    routeGroup.clearLayers();
+    if (!brandMapHandle || !mapMotion) return;
     const active = [...assignments].reverse().find((a) => a.status !== "cleared" && a.status !== "declined") || assignments[assignments.length - 1];
+    const markers = [];
+    const routes = [];
+    if (active) {
+      const live = Boolean(active.crew_gps);
+      const unitPoint = active.crew_gps?.point || active.start;
+      if (unitPoint) markers.push({
+        id: "crew:" + active.assignment_id, point: unitPoint, style: live, live,
+        create: (position) => window.L.circleMarker(position, {
+          radius: 8, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95, className: live ? "map-unit-live" : "",
+        }).bindTooltip(document.createTextNode(t(live ? "gpsCrewLive" : "gpsCrewStart"))),
+      });
+      if (active.pin) markers.push({
+        id: "scene:" + active.assignment_id, point: active.pin, style: active.status === "arrived",
+        create: (position) => window.L.circleMarker(position, {
+          radius: 8, color: "#FBFBF3", weight: 2, fillColor: "#B84328", fillOpacity: 1,
+          className: active.status === "arrived" ? "map-unit-arrived" : "",
+        }),
+      });
+      const route = assignmentRoute(active);
+      if (route) routes.push({ ...route, id: active.assignment_id });
+    }
+    mapMotion.syncRoutes(routes);
+    mapMotion.syncMarkers(markers);
     if (!active) return;
-
-    const pts = [];
-    const unitPoint = active.crew_gps?.point || active.start;
-    if (Array.isArray(unitPoint)) {
-      window.L.circleMarker([unitPoint[1], unitPoint[0]], { radius: 7, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 })
-        .bindTooltip(document.createTextNode(t(active.crew_gps ? "gpsCrewLive" : "gpsCrewStart")))
-        .addTo(routeGroup);
-      pts.push([unitPoint[1], unitPoint[0]]);
-    }
-    if (Array.isArray(active.pin)) {
-      window.L.circleMarker([active.pin[1], active.pin[0]], { radius: 8, color: "#FBFBF3", weight: 2, fillColor: "#B84328", fillOpacity: 1 }).addTo(routeGroup);
-      pts.push([active.pin[1], active.pin[0]]);
-    }
-    const route = assignmentRoute(active);
-    if (route) {
-      window.L.polyline(
-        route.coords.map(([lng, lat]) => [lat, lng]),
-        { color: "#215E46", weight: 3.5, dashArray: route.simulated ? "6 4" : undefined }
-      ).addTo(routeGroup);
-    }
+    const pts = markers.map(({ point }) => [point[1], point[0]]);
     if (!pts.length || framedAssignment === active.assignment_id) return;
     framedAssignment = active.assignment_id;
     if (pts.length >= 2) brandMapHandle.map.fitBounds(pts, { padding: [44, 44], maxZoom: 15, animate: false });
