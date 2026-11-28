@@ -118,7 +118,7 @@ with sync_playwright() as playwright:
 
     caller.get_by_label("Add missing or corrected information").fill("The entrance is on the service road.")
     caller.get_by_role("button", name="Send update", exact=True).click()
-    expect(desk.get_by_role("region", name="Caller audio monitor").get_by_text("The entrance is on the service road.", exact=False)).to_be_visible()
+    expect(desk.get_by_role("region", name="Written caller updates").get_by_text("The entrance is on the service road.", exact=True)).to_be_visible()
     with desk.expect_response(lambda response: response.url.endswith(f"/cases/{case_id}/actions")
                               and response.request.method == "POST") as review:
         desk.get_by_role("button", name="Review new info", exact=True).click()

@@ -313,6 +313,16 @@ export function createAnalysisPane({
       )
     );
 
+    const writtenUpdates = (caseView.turns || []).filter((turn) =>
+      turn.role === "caller" && turn.source === "text" && turn.seq > 1);
+    if (writtenUpdates.length) {
+      scroll.append(el("section", {className: "analysis-section", "aria-label": t("writtenUpdates")},
+        el("h3", {className: "section-heading"}, t("writtenUpdates")),
+        ...writtenUpdates.slice(-5).reverse().map((turn) => el("div", {className: "notice"},
+          turn.seq > (assessment?.through_seq || 0) ? el("strong", {}, t("unreviewedUpdate")) : null,
+          el("p", {dir: "auto"}, turn.text)))));
+    }
+
     // 3. Linked evidence quotes
     const evidence = assessment?.evidence || [];
     const evSec = el(
