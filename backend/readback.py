@@ -80,16 +80,40 @@ def _voice(model_path):
     return PiperVoice.load(model_path)
 
 
+_SECTOR_LETTERS = {
+    "D": "ڈی",
+    "E": "ای",
+    "F": "ایف",
+    "G": "جی",
+    "H": "ایچ",
+    "I": "آئی",
+}
+
+
+def _normalize_urdu_tts_script(script: str) -> str:
+    """Phoneticize mixed Latin Twin Cities tokens so Piper ur_PK reads them clearly."""
+    normalized = re.sub(r"\bI\.?J\.?P\.?\b", "آئی جے پی", script, flags=re.IGNORECASE)
+    normalized = re.sub(r"\bPIMS\b", "پمز", normalized, flags=re.IGNORECASE)
+    normalized = re.sub(r"\bG\.?T\.?\b", "جی ٹی", normalized, flags=re.IGNORECASE)
+
+    def _replace_sector(match: re.Match) -> str:
+        letter = _SECTOR_LETTERS.get(match.group(1).upper(), match.group(1))
+        return f"{letter} {match.group(2)}"
+
+    return re.sub(r"\b([DEFGHI])-?(\d{1,2})\b", _replace_sector, normalized, flags=re.IGNORECASE)
+
+
 def synthesize(script):
     english = bool(re.search(r"[A-Za-z]", script)) and not re.search(r"[\u0600-\u06ff]", script)
     path = os.getenv("IMDAD_ENGLISH_VOICE" if english else "IMDAD_URDU_VOICE")
     if not path:
         raise HTTPException(503, "Readback audio is unavailable. Read the displayed script over push-to-talk.")
+    spoken = script if english else _normalize_urdu_tts_script(script)
     try:
         with _tts_lock:
             output = io.BytesIO()
             with wave.open(output, "wb") as wav:
-                _voice(path).synthesize_wav(script, wav)
+                _voice(path).synthesize_wav(spoken, wav)
         return {"audio": base64.b64encode(output.getvalue()).decode("ascii")}
     except (ImportError, OSError, RuntimeError, ValueError) as error:
         raise HTTPException(503, "Readback audio is unavailable. Read the displayed script over push-to-talk.") from error

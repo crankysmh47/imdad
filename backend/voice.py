@@ -16,7 +16,7 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from backend.assess import assess_turns
 from backend.groq_io import open_inference
-from backend.config import PROVIDER_USER_AGENT, resolve_asr_mode
+from backend.config import GROQ_BASE, PROVIDER_USER_AGENT, resolve_asr_mode, resolve_groq_partial_asr_model
 from backend.db import (
     add_turn_tx,
     append_event,
@@ -91,10 +91,13 @@ def transcribe_voice_note(case_id: str, recording_id: str, pcm: bytes) -> None:
 STUB_CRASH = "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔"
 STUB_FIRE = "اب گاڑی میں آگ لگ گئی ہے۔"
 URDU_INITIAL_PROMPT = (
-    "فیض آباد پل، راولپنڈی، اسلام آباد، بلیو ایریا، گاڑی اور موٹر سائیکل ٹکرائی ہیں، "
-    "ایک شخص زخمی ہے، آگ لگ گئی ہے، آگ نہیں لگی، کوئی زخمی نہیں، بے ہوش ہے، "
-    "پھنسا ہوا ہے، دفتر کے اوقات کیا ہیں۔"
+    "ریسکیو 1122، راولپنڈی، اسلام آباد، فیض آباد پل، مری روڈ، آئی جے پی روڈ، زیرو پوائنٹ، "
+    "پمز ہسپتال، بلیو ایریا، صدر، راجہ بازار، کمیٹی چوک، چاندنی چوک، کشمیر ہائی وے، "
+    "سیکٹر ایف ٹین، جی نائن مرکز، کھنہ پل، کورال چوک، گاڑی اور موٹر سائیکل کا حادثہ، "
+    "ایمبولینس، فائر بریگیڈ، ایک شخص زخمی ہے، آگ لگ گئی ہے، آگ نہیں لگی، کوئی زخمی نہیں، "
+    "بے ہوش ہے، پھنسا ہوا ہے۔"
 )
+_SILENCE_HALLUCINATIONS = {"شکریہ", "شکریہ۔", "سبسکرائب کریں", "Thank you.", "Thanks for watching."}
 _WHISPER_LOCK = threading.Lock()
 _WHISPER_MODELS: dict[str, object] = {}
 
@@ -160,33 +163,64 @@ def warmup_asr() -> bool:
             return False
 
 
-def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial: bool = False) -> str:
+def transcribe_pcm_16k(
+    pcm_bytes: bytes,
+    prior_turn_count: int = 0,
+    fast_partial: bool = False,
+    prior_context: str = "",
+) -> str:
     """Transcribe 16 kHz 16-bit LE mono PCM using the configured Urdu ASR provider."""
     if not pcm_bytes or (os.getenv("IMDAD_ASR_STUB_SCRIPTED") != "1" and not any(pcm_bytes)):
         return ""
     provider, base_url, model_name, api_key = resolve_asr_mode()
+    prompt_tail = prior_context[-160:].strip() if prior_context else ""
+    prompt_text = f"{URDU_INITIAL_PROMPT} {prompt_tail}".strip()
 
     if provider == "openai_compat" and api_key:
+        rms = _pcm16_rms(pcm_bytes)
+        if base_url == GROQ_BASE and os.getenv("IMDAD_ASR_STUB_SCRIPTED") != "1" and (len(pcm_bytes) < 3200 or rms < 60.0):
+            return ""
         wav_bytes = _pcm16_to_wav_bytes(pcm_bytes)
-        body, ctype = _multipart_form_data(
-            {"model": model_name, "language": "ur", "prompt": URDU_INITIAL_PROMPT},
-            "file",
-            "caller.wav",
-            wav_bytes,
-            "audio/wav",
-        )
-        req = Request(
-            f"{base_url}/audio/transcriptions",
-            data=body,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": ctype,
-                "User-Agent": PROVIDER_USER_AGENT,
-            },
-            method="POST",
-        )
-        with open_inference(req, timeout=8.0, model=model_name, speech=True, partial=fast_partial) as resp:
-            return json.loads(resp.read().decode("utf-8")).get("text", "").strip()
+
+        def _call_openai_compat_asr(target_model: str, is_partial: bool) -> str:
+            body, ctype = _multipart_form_data(
+                {"model": target_model, "language": "ur", "temperature": "0", "prompt": prompt_text},
+                "file",
+                "caller.wav",
+                wav_bytes,
+                "audio/wav",
+            )
+            req = Request(
+                f"{base_url}/audio/transcriptions",
+                data=body,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": ctype,
+                    "User-Agent": PROVIDER_USER_AGENT,
+                },
+                method="POST",
+            )
+            with open_inference(req, timeout=8.0, model=target_model, speech=True, partial=is_partial) as resp:
+                return json.loads(resp.read().decode("utf-8")).get("text", "").strip()
+
+        if base_url == GROQ_BASE:
+            partial_model = resolve_groq_partial_asr_model(model_name)
+            if fast_partial:
+                text = _call_openai_compat_asr(partial_model, True)
+            else:
+                try:
+                    text = _call_openai_compat_asr(model_name, False)
+                except OSError:
+                    if partial_model != model_name:
+                        text = _call_openai_compat_asr(partial_model, False)
+                    else:
+                        raise
+        else:
+            text = _call_openai_compat_asr(model_name, fast_partial)
+
+        if rms < 180.0 and text in _SILENCE_HALLUCINATIONS:
+            return ""
+        return text
 
     if provider == "google" and api_key:
         import base64
@@ -222,7 +256,7 @@ def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial
                 audio,
                 language="ur",
                 beam_size=1 if fast_partial else 5,
-                initial_prompt=URDU_INITIAL_PROMPT,
+                initial_prompt=prompt_text,
                 vad_filter=False,
             )
             return " ".join(s.text.strip() for s in segs).strip()
@@ -321,12 +355,12 @@ async def handle_voice(ws: WebSocket) -> None:
                         await ws.send_json({"type": "turn_received"})
 
                     with db_conn() as conn:
-                        prior_count = int(
-                            conn.execute("SELECT COUNT(*) FROM turns WHERE case_id = ?", (case_id,)).fetchone()[0]
-                        )
+                        rows = conn.execute("SELECT role, text FROM turns WHERE case_id = ? ORDER BY seq", (case_id,)).fetchall()
+                        prior_count = len(rows)
+                        prior_context = next((r["text"] for r in reversed(rows) if r["role"] == "caller" and r["text"]), "")
 
                     try:
-                        transcript = await asyncio.to_thread(transcribe_pcm_16k, audio, prior_count, False)
+                        transcript = await asyncio.to_thread(transcribe_pcm_16k, audio, prior_count, False, prior_context)
                     except (OSError, ValueError):
                         if receipt:
                             await ws.send_json({"type": "turn_saved"})
@@ -370,9 +404,10 @@ async def handle_voice(ws: WebSocket) -> None:
                                 save_assessment(conn, case_id, result)
                             return rev
 
-                        rev = await asyncio.to_thread(reassess_live)
-                        if rev is not None:
-                            await relay_voice(PEERS.get((case_id, other)), {"type": "case_updated", "revision": rev})
+                        if utterance_queue.empty():
+                            rev = await asyncio.to_thread(reassess_live)
+                            if rev is not None:
+                                await relay_voice(PEERS.get((case_id, other)), {"type": "case_updated", "revision": rev})
                     elif receipt:
                         await ws.send_json({"type": "turn_saved"})
                 except (OSError, RuntimeError, WebSocketDisconnect):
@@ -416,14 +451,15 @@ async def handle_voice(ws: WebSocket) -> None:
                                 silence_bytes += len(chunk)
 
                         if in_speech:
+                            provider, _, _, _ = resolve_asr_mode()
+                            partial_step = 96000 if provider == "openai_compat" else 40000
                             if (
-                                len(speech_buf) - last_partial_bytes >= 40000
+                                provider != "stub"
+                                and len(speech_buf) - last_partial_bytes >= partial_step
                                 and (partial_task is None or partial_task.done())
                             ):
-                                provider, _, _, _ = resolve_asr_mode()
-                                if provider != "stub":
-                                    last_partial_bytes = len(speech_buf)
-                                    partial_task = asyncio.create_task(_emit_partial(bytes(speech_buf)))
+                                last_partial_bytes = len(speech_buf)
+                                partial_task = asyncio.create_task(_emit_partial(bytes(speech_buf)))
 
                             if (silence_bytes >= 22400 and speech_bytes >= 11200) or len(speech_buf) >= 224000:
                                 utterance_queue.put_nowait((bytes(speech_buf), seg_start_ms, now_ms, False, None))

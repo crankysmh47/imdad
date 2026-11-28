@@ -6,10 +6,12 @@ import json
 import os
 import re
 import threading
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from backend.groq_io import open_inference
-from backend.config import PROVIDER_USER_AGENT, resolve_llm_mode
+from backend.config import GROQ_BASE, GROQ_FALLBACK_LLM_MODEL, PROVIDER_USER_AGENT, resolve_llm_mode
+from location_support import resolve_location
 
 ALLOWED_TAGS = ("crash", "medical", "fire", "other")
 ALLOWED_HAZARD_STATES = ("reported", "denied", "unknown")
@@ -54,6 +56,21 @@ NUMBER_WORDS = {
     "پانچ": 5,
     "paanch": 5,
     "five": 5,
+    "چھ": 6,
+    "chhay": 6,
+    "six": 6,
+    "سات": 7,
+    "saat": 7,
+    "seven": 7,
+    "آٹھ": 8,
+    "aath": 8,
+    "eight": 8,
+    "نو": 9,
+    "nau": 9,
+    "nine": 9,
+    "دس": 10,
+    "das": 10,
+    "ten": 10,
 }
 
 _LLM_LOCK = threading.Lock()
@@ -90,7 +107,7 @@ def _find_span(text: str, patterns: list[str]) -> str | None:
 
 def _extract_affected(text: str) -> tuple[int | None, str | None]:
     m = re.search(
-        r"(ایک|یک|دو|تین|چار|پانچ|\d+)\s+(?:شخص|افراد|لوگ|مریض|بندے)\s+(?:زخمی|سکمی|بے ہوش)",
+        r"(ایک|یک|دو|تین|چار|پانچ|چھ|سات|آٹھ|نو|دس|\d+)\s+(?:شخص|افراد|لوگ|مریض|بندے)\s+(?:زخمی|سکمی|بے ہوش)",
         text,
     )
     if m:
@@ -99,7 +116,7 @@ def _extract_affected(text: str) -> tuple[int | None, str | None]:
         return count, m.group(0)
 
     m_en = re.search(
-        r"\b(one|two|three|four|five|aik|ek|do|teen|\d+)\s+(?:person|people|shakhs|zakhmi|injured)\b",
+        r"\b(one|two|three|four|five|six|seven|eight|nine|ten|aik|ek|do|teen|chaar|paanch|\d+)\s+(?:person|people|shakhs|zakhmi|injured)\b",
         text,
         re.IGNORECASE,
     )
@@ -119,14 +136,14 @@ def _extract_deterministic(caller_turns: list[dict]) -> dict:
     explicit_non_emergency = False
     explicit_referral = False
 
-    crash_pats = ["ٹکرائی", "ٹکرا", "ٹکر", "تکرائی", "حادثہ", "ایکسیڈنٹ", "موٹر سائیکل", "موٹرسائیکل", "takrai", "takkar", "collision", "collided", "crash", "accident"]
-    medical_pats = ["بے ہوش", "دل کا دورہ", "سانس", "خون بہہ", "مریض", "behosh", "heart attack", "medical", "unconscious", "bleeding"]
+    crash_pats = ["ٹکرائی", "ٹکرا", "ٹکر", "تکرائی", "الٹ گئی", "حادثہ", "ایکسیڈنٹ", "موٹر سائیکل", "موٹرسائیکل", "ایمبولینس", "takrai", "takkar", "collision", "collided", "crash", "accident"]
+    medical_pats = ["بے ہوش", "دل کا دورہ", "سانس", "دم گھٹ", "خون بہہ", "مریض", "ایمبولینس", "behosh", "heart attack", "medical", "unconscious", "bleeding"]
     injury_neg_pats = ["کوئی زخمی نہیں", "زخمی نہیں", "koi zakhmi nahin", "zakhmi nahi", "no one is injured", "no injury", "nobody injured", "uninjured", "چوٹ نہیں آئی", "کسی کو کوئی چوٹ نہیں"]
-    injury_pos_pats = ["ایک شخص زخمی", "زخمی", "سکمی", "شدید زخمی", "چوٹ", "zakhmi", "injured"]
+    injury_pos_pats = ["ایک شخص زخمی", "شدید زخمی", "زخمی", "زخم", "سکمی", "شدید چوٹ", "چوٹ", "zakhmi", "injured"]
     fire_neg_pats = ["کوئی آگ نہیں", "آگ نہیں", "aag nahin", "aag nahi", "no fire", "not on fire"]
-    fire_pos_pats = ["آگ لگ گئی", "آگ لگی", "آگ لگ رہی", "آگ لگ چکی", "شعلے", "aag lag", "caught fire", "on fire", "fire"]
+    fire_pos_pats = ["آگ لگ گئی", "آگ لگی", "آگ لگ رہی", "آگ لگ چکی", "فائر بریگیڈ", "سلنڈر پھٹ", "دھواں", "شعلے", "aag lag", "caught fire", "on fire", "fire"]
     trap_neg_pats = ["پھنسا نہیں", "پھنسے نہیں", "کوئی نہیں پھنسا", "phansa nahin", "not trapped"]
-    trap_pos_pats = ["پھنسا", "پھنسے", "پھنس گیا", "دب گیا", "phansa", "trapped", "pinned"]
+    trap_pos_pats = ["پھنسا", "پھنسے", "پھنس گیا", "دب گیا", "ریسکیو", "phansa", "trapped", "pinned"]
     non_em_pats = ["دفتر کے اوقات", "دفتر کے اوکات", "اوقات کار", "ٹائمنگ", "office hours", "working hours", "timings"]
     referral_pats = ["بجلی بند", "پانی نہیں", "سٹریٹ لائٹ", "کوڑا", "power outage", "water supply", "street light"]
 
@@ -137,6 +154,10 @@ def _extract_deterministic(caller_turns: list[dict]) -> dict:
 
         if place_text is None:
             place_quote = _find_span(text, PLACE_PATTERNS)
+            if not place_quote:
+                best_loc, _ = resolve_location(text)
+                if best_loc is not None:
+                    place_quote = text[best_loc["start"] : best_loc["end"]]
             if place_quote:
                 place_text = place_quote
                 evidence.append({"field": "place_text", "seq": seq, "quote": place_quote})
@@ -211,9 +232,13 @@ def _extract_deterministic(caller_turns: list[dict]) -> dict:
 
 
 def _strip_json_fences(raw_text: str) -> str:
-    cleaned = raw_text.strip()
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw_text, flags=re.IGNORECASE).strip()
     cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
+    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    first = cleaned.find("{")
+    last = cleaned.rfind("}")
+    if first != -1 and last > first:
+        cleaned = cleaned[first : last + 1]
     return cleaned.strip()
 
 
@@ -281,28 +306,56 @@ def _call_llm(caller_turns: list[dict]) -> dict | None:
             return json.loads(_strip_json_fences(gen))
 
         if provider == "openai_compat":
-            req_body = json.dumps({
-                "model": model,
-                "temperature": 0,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": FEW_SHOT_SYSTEM_PROMPT},
-                    {"role": "user", "content": json.dumps(compact_turns, ensure_ascii=False)},
-                ],
-            }).encode("utf-8")
-            req = Request(
-                f"{base_url}/chat/completions",
-                data=req_body,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "User-Agent": PROVIDER_USER_AGENT,
-                },
-                method="POST",
-            )
-            with open_inference(req, timeout=4.0, model=model) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-            return json.loads(_strip_json_fences(payload["choices"][0]["message"]["content"]))
+            messages = [
+                {"role": "system", "content": FEW_SHOT_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(compact_turns, ensure_ascii=False)},
+            ]
+
+            def _post_openai_compat(target_model: str, include_qwen_reasoning: bool = True) -> dict:
+                body_obj = {
+                    "model": target_model,
+                    "temperature": 0,
+                    "max_tokens": 384,
+                    "response_format": {"type": "json_object"},
+                    "messages": messages,
+                }
+                if base_url == GROQ_BASE and include_qwen_reasoning and "qwen" in target_model.lower():
+                    body_obj["reasoning_effort"] = os.getenv("IMDAD_REASONING_EFFORT", "none")
+                    body_obj["reasoning_format"] = "hidden"
+                req_body = json.dumps(body_obj).encode("utf-8")
+                req = Request(
+                    f"{base_url}/chat/completions",
+                    data=req_body,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                        "User-Agent": PROVIDER_USER_AGENT,
+                    },
+                    method="POST",
+                )
+                try:
+                    with open_inference(req, timeout=4.0, model=target_model) as resp:
+                        payload = json.loads(resp.read().decode("utf-8"))
+                except HTTPError as error:
+                    if error.code == 400 and include_qwen_reasoning:
+                        error.close()
+                        return _post_openai_compat(target_model, include_qwen_reasoning=False)
+                    raise
+                content = payload["choices"][0]["message"].get("content") or ""
+                return json.loads(_strip_json_fences(content))
+
+            try:
+                return _post_openai_compat(model)
+            except (OSError, HTTPError, ValueError, TypeError, KeyError) as primary_error:
+                can_fallback = (
+                    base_url == GROQ_BASE
+                    and not os.getenv("IMDAD_LLM_MODEL")
+                    and model != GROQ_FALLBACK_LLM_MODEL
+                    and (not isinstance(primary_error, HTTPError) or primary_error.code in (404, 429, 500, 502, 503))
+                )
+                if can_fallback:
+                    return _post_openai_compat(GROQ_FALLBACK_LLM_MODEL, include_qwen_reasoning=False)
+                raise
 
         if provider == "gemini":
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"

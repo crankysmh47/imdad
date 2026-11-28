@@ -9,6 +9,10 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 GROQ_BASE = "https://api.groq.com/openai/v1"
+GROQ_PRIMARY_LLM_MODEL = "qwen/qwen3.8-27b"
+GROQ_FALLBACK_LLM_MODEL = "openai/gpt-oss-120b"
+GROQ_PRIMARY_ASR_MODEL = "whisper-large-v3"
+GROQ_PARTIAL_ASR_MODEL = "whisper-large-v3-turbo"
 PROVIDER_USER_AGENT = "Imdad/1.0"
 _ENV_LOADED = False
 
@@ -71,7 +75,7 @@ def resolve_llm_mode() -> tuple[str, str, str, str]:
             return (
                 "openai_compat",
                 GROQ_BASE,
-                os.getenv("IMDAD_LLM_MODEL", "openai/gpt-oss-120b"),
+                os.getenv("IMDAD_LLM_MODEL", GROQ_PRIMARY_LLM_MODEL),
                 groq_key,
             )
     if explicit == "openai_compat" or (explicit == "auto" and compat_key):
@@ -105,7 +109,7 @@ def resolve_asr_mode() -> tuple[str, str, str, str]:
             return (
                 "openai_compat",
                 GROQ_BASE,
-                os.getenv("IMDAD_ASR_MODEL", "whisper-large-v3"),
+                os.getenv("IMDAD_ASR_MODEL", GROQ_PRIMARY_ASR_MODEL),
                 groq_key,
             )
     if explicit == "openai_compat" or (explicit == "auto" and compat_key):
@@ -122,3 +126,9 @@ def resolve_asr_mode() -> tuple[str, str, str, str]:
     if explicit == "faster_whisper" or (explicit == "auto" and _has_pkg("faster_whisper")):
         return ("faster_whisper", "", os.getenv("IMDAD_WHISPER_MODEL", "small"), "")
     return ("stub", "", "", "")
+
+
+def resolve_groq_partial_asr_model(primary_model: str) -> str:
+    """Return Groq's fast partial ASR model so partials use a separate rate-limit bucket."""
+    load_env_once()
+    return os.getenv("IMDAD_ASR_PARTIAL_MODEL", GROQ_PARTIAL_ASR_MODEL).strip() or primary_model
