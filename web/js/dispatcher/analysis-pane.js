@@ -86,6 +86,9 @@ export function createAnalysisPane({
     headBadge.classList.remove("hidden");
 
     const assessment = caseView.assessment || null;
+    const hasNewCallerTurn = (caseView.turns || []).some(
+      (turn) => turn.role === "caller" && turn.seq > (assessment?.through_seq ?? 0)
+    );
     const tags = assessment?.tags || [];
     const gaz = getGazetteer();
     const landmarkEntry = caseView.pin ? nearestLandmark(caseView.pin, gaz) : null;
@@ -288,7 +291,12 @@ export function createAnalysisPane({
         el(
           "div",
           { style: "display:flex;gap:12px;flex-wrap:wrap;padding-top:4px;" },
-          el("button", { type: "button", className: "btn btn-compact", onClick: onReviewNewInfo }, t("reviewNewInfoBtn")),
+          el("button", {
+            type: "button",
+            className: "btn btn-compact",
+            disabled: !hasNewCallerTurn || caseView.status === "closed" || caseView.status === "referred",
+            onClick: onReviewNewInfo,
+          }, t("reviewNewInfoBtn")),
           el("button", { type: "button", className: "underlined-action", style: "font-size:0.8125rem;", onClick: onRequestReconnect }, t("requestReconnectBtn"))
         )
       )
@@ -334,7 +342,7 @@ export function createAnalysisPane({
     const candidates = caseView.candidates || [];
     const recommendedUnit = suggestedDispatchUnit(caseView);
     const effectiveSelectedId =
-      candidates.some((c) => c.unit_id === selectedUnitId) ? selectedUnitId : (recommendedUnit || candidates[0])?.unit_id || null;
+      candidates.some((c) => c.unit_id === selectedUnitId) ? selectedUnitId : recommendedUnit?.unit_id || null;
     const selectedUnit = candidates.find((c) => c.unit_id === effectiveSelectedId) || null;
 
     const needsManualReason =

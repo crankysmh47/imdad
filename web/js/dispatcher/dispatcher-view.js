@@ -258,7 +258,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     const candidates = caseView.candidates || [];
     const recUnit = suggestedDispatchUnit(caseView);
-    const selUnitId = st.dispatcher.selectedUnitId || (recUnit || candidates[0])?.unit_id || null;
+    const selUnitId = st.dispatcher.selectedUnitId || recUnit?.unit_id || null;
 
     const mapUnits = candidates.map((c) => ({
       ...c,
