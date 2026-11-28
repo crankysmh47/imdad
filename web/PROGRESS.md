@@ -1,10 +1,17 @@
 # Nida-Grid Frontend Progress Ledger (`track/frontend`)
 
-Last verified: 2026-11-28 (Post browser re-verification, 0 console errors)
+Last verified: 2026-11-28 (Design restoration in progress)
 
-## Resume Audit Findings
-- Branch: `track/frontend` started at commit `946ec15` with zero prior frontend commits, clean working tree, no stashes.
-- Baseline health: `.venv` created, `requirements.txt` installed, `python checks/smoke.py` **PASSED** before and after implementation.
+## Design Restoration Progress (`web/DESIGN_RESTORE.md`)
+- [x] **DONE** Step 0: Safety backup branch `backup/before-design-restore` + `web/DESIGN_RESTORE.md` audit table
+- [x] **DONE** Step (a): Exact `web/styles/tokens.css`, vendored `Barlow` + `Barlow Condensed` + `Courier Prime` + `Noto Nastaliq Urdu`, `@maplibre/maplibre-gl-leaflet`, `map-style-brand-2d.json`, `map-style-brand-3d.json`, `brand-map-2d.js`
+- [ ] **TODO** Step (b): Global shell (topbar, breadcrumb/PKT clock row, footer) + restrained `icons.js` + `base.css`
+- [ ] **TODO** Step (c): Landing page (`Nida-Grid`) split layout restoration
+- [ ] **TODO** Step (d): Civilian page (`Report an incident` + Voice message / Talk to rescue + 5 chips + tracker)
+- [ ] **TODO** Step (e): Dispatcher page head + `Incoming reports` queue table + staff login
+- [ ] **TODO** Step (f): Crew mobile, Legal, and Credits pages inside restored shell
+- [ ] **TODO** Step (g): Light-theme Dispatcher workbench (deep-green voice strip, brand 3D map, locating animation, thick-ruled analysis panel)
+- [ ] **TODO** Step (h): Dead-code cleanup, unit tests, `checks/smoke.py`, and screenshot fidelity loop
 
 ---
 
