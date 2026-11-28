@@ -58,6 +58,7 @@ export function createVoiceStrip({
 
   const capture = createAudioCapture();
   let joined = false;
+  let callWaiting = false;
   let talking = false;
   let press = null;
 
@@ -154,7 +155,7 @@ export function createVoiceStrip({
     conversationControls.classList.toggle("hidden", !activeCaseId);
     talkButton.classList.toggle("hidden", !joined);
     talkButton.disabled = !wsClient.isReady();
-    joinButton.textContent = wsClient.isReady() ? t(joined ? "voiceLeave" : "joinConversation") : t("voiceRetry");
+    joinButton.textContent = wsClient.isReady() ? t(joined ? "voiceLeave" : callWaiting ? "answerCall" : "joinConversation") : t("voiceRetry");
   }
 
   // DOM construction
@@ -238,7 +239,7 @@ export function createVoiceStrip({
   const root = el(
     "section",
     {
-      className: "voice-strip",
+      className: "voice-strip hidden",
       "aria-label": "Caller audio monitor",
       tabindex: "-1",
       dataset: { state: "idle" },
@@ -482,12 +483,15 @@ export function createVoiceStrip({
   return {
     element: root,
 
-    bindCase({ caseId, token, latestCallerTurnText = "", latestRecordingId: recordingId = null, hasDemoCallerToken = false }) {
+    bindCase({ caseId, token, latestCallerTurnText = "", latestRecordingId: recordingId = null, waiting = false, hasDemoCallerToken = false }) {
       const changed = caseId !== activeCaseId || token !== activeToken;
       activeCaseId = caseId || null;
+      root.classList.toggle("hidden", !activeCaseId);
       activeToken = token || null;
       hasDemoCaller = Boolean(hasDemoCallerToken);
       latestRecordingId = recordingId;
+      callWaiting = waiting;
+      syncConversation();
       syncControlsVisibility();
 
       if (changed) {

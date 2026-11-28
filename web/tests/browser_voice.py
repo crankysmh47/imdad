@@ -72,6 +72,7 @@ with sync_playwright() as playwright:
     desk.locator("tr[data-case-id=" + json.dumps(case_id) + "]").click()
     desk.get_by_role("button", name="Play caller recording", exact=True).click()
     expect(desk.locator("audio.case-attachment").first).to_have_attribute("src", re.compile(r"^data:audio/wav;"))
+    desk.locator('details[data-panel="media"] summary').click()
     photo = desk.get_by_role("button", name=re.compile(r"^View scene photo"))
     photo.click()
     expect(desk.get_by_role("img", name=re.compile(r"^View scene photo"))).to_be_visible()

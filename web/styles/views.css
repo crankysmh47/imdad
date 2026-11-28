@@ -598,3 +598,41 @@ html[dir="rtl"] .landing-block-title {
 }
 
 .case-attachment { display: block; width: min(100%, 32rem); max-height: 24rem; object-fit: contain; }
+
+.caller-intake-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.caller-intake-actions .btn { min-height: 48px; }
+.caller-call { font-weight: 700; }
+.caller-photo-field input { max-inline-size: 100%; }
+.caller-photo-field { align-self: center; }
+
+/* Nastaliq has a taller line box and needs room above and below each line. */
+html[lang="ur"] body { font-size: 1.0625rem; line-height: 2.05; }
+html[lang="ur"] :is(.btn, .seg-btn, .input, .shell-theme) { min-block-size: 48px; line-height: 1.95; }
+html[lang="ur"] :is(.field-label, .field-hint, .status-chip, .site-breadcrumb) { font-size: .95rem; line-height: 2.1; }
+html[lang="ur"] :is(.page-title, .section-heading, .tracker-status) { font-family: var(--font-urdu); line-height: 1.9; letter-spacing: normal; }
+html[lang="ur"] .page-title { font-size: clamp(1.55rem, 4vw, 2.35rem); }
+html[lang="ur"] .section-heading { font-size: 1.2rem; }
+html[lang="ur"] .tracker-status { font-size: 1.65rem; }
+html[lang="ur"] :is(.textarea, .urdu-copy) { line-height: 2.15; }
+html[lang="ur"] :is(.queue-case-id, .mono) { font-family: var(--font-mono); }
+.urdu-intake-layout { gap: 18px; max-inline-size: 72rem; margin-inline: auto; }
+.urdu-intake-layout > :is(.urdu-scene-card, .intake-form-col) {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  background: var(--bg-field);
+}
+.urdu-intake-layout .caller-intake-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.urdu-intake-layout .caller-intake-actions .btn { min-inline-size: 0; white-space: normal; }
+.urdu-intake-layout .caller-intake-actions .btn svg { flex-shrink: 0; }
+html[dir="rtl"] .caller-map-actions { inset-inline-end: auto; inset-inline-start: 8px; }
+.scene-photo-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scene-photo-picker:focus-within > .btn { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.urdu-intake-layout .caller-call { grid-column: 1 / -1; inline-size: 100%; }
+.urdu-intake-layout .caller-record { inline-size: 100%; }
+.urdu-intake-layout .caller-photo-field { align-self: stretch; }
+html[lang="ur"] .tracker-steps { grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); }
+@media (min-width: 950px) {
+  .urdu-intake-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+}

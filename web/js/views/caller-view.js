@@ -57,6 +57,7 @@ export function mountCallerView(container, routeInfo = {}) {
   let pendingPhotos = [];
   let followupText = "";
   let sendingPhotos = false;
+  let requestingCall = false;
   let followupBusy = false;
   let followupAction = null;
   let trackerStale = null;
@@ -574,9 +575,11 @@ export function mountCallerView(container, routeInfo = {}) {
       )
     );
 
+    const urdu = getState().lang === "ur";
     const leftCol = el(
       "div",
-      {},
+      { className: urdu ? "urdu-scene-card" : "" },
+      urdu ? el("h2", { className: "section-heading" }, t("callerLocationSection")) : null,
       mapPanel,
       el("p", { className: "field-hint", style: "margin:8px 0 0;" }, t("mapHelperTap")),
     );
@@ -698,7 +701,7 @@ export function mountCallerView(container, routeInfo = {}) {
         className: "intake-form-col",
         onSubmit: async (evt) => {
           evt.preventDefault();
-          if (submitting) return;
+          if (submitting || requestingCall) return;
           formError = "";
           errBanner.classList.add("hidden");
 
@@ -788,11 +791,17 @@ export function mountCallerView(container, routeInfo = {}) {
         },
       },
       errBanner,
-      recordButton,
+      urdu ? el("h2", { className: "section-heading" }, t("callerContactSection")) : null,
+      el("div", { className: "caller-photo-field" }, scenePhotoInput((files) => { pendingPhotos = files.slice(0, 4); })),
+      el("div", { className: "caller-intake-actions" },
+        el("button", { type: "button", className: "btn btn-amber caller-call", onClick: (event) => requestLiveCall(event.currentTarget) },
+          icon("mic", {size: 20}), t("directCall")),
+        recordButton,
+        el("button", { type: "button", className: "btn manual-report-link", onClick: () => setMethod(reportMethod === "choose" ? null : "choose") }, t("voiceWriteInstead"))
+      ),
       voiceUiMount,
-      el("button", { type: "button", className: "underlined-action manual-report-link", onClick: () => setMethod(reportMethod === "choose" ? null : "choose") }, t("voiceWriteInstead")),
       chooseSection,
-      scenePhotoInput((files) => { pendingPhotos = files.slice(0, 4); }),
+
       el(
         "div",
         { className: "field" },
@@ -819,7 +828,7 @@ export function mountCallerView(container, routeInfo = {}) {
       "main",
       { className: "page-container", id: "main-content", tabindex: "-1" },
       pageHead,
-      el("div", { className: "caller-stack" }, leftCol, formCol)
+      el("div", { className: urdu ? "caller-stack urdu-intake-layout" : "caller-stack" }, leftCol, formCol)
     );
 
     container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
@@ -1285,6 +1294,13 @@ export function mountCallerView(container, routeInfo = {}) {
     // Two-way voice control for primary caller (not tracking links)
     if (!sess?.isTracking && !["closed", "referred"].includes(cv.status)) {
       trackerMountEl.appendChild(locationControl());
+      const callStatus = !cv.dispatcher_joined
+        ? cv.call_waiting
+          ? el("span", { className: "field-hint", role: "status" }, t("dispatcherCallWaiting"))
+          : el("div", { className: "field" }, el("span", {className: "field-hint"}, t("dispatcherUnavailable")), el("button", { type: "button", className: "btn btn-compact", onClick: () => requestLiveCall() }, t("directCall")))
+        : !voiceConnected
+          ? el("button", { type: "button", className: "btn btn-compact", onClick: () => joinCallerVoice(sess) }, t("voiceJoin"))
+          : el("button", { type: "button", className: "underlined-action", onClick: () => voiceClient.disconnect() }, t("voiceLeave"));
       const pttBtn = el(
         "button",
         {
@@ -1302,11 +1318,10 @@ export function mountCallerView(container, routeInfo = {}) {
           { className: "voice-inline-box" },
           el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" },
             el("strong", { style: "font-size:0.875rem;" }, t("voiceCallerTitle")),
-            !cv.dispatcher_joined ? el("span", { className: "field-hint" }, t("dispatcherUnavailable")) : !voiceConnected
-              ? el("button", { type: "button", className: "btn btn-compact", onClick: () => joinCallerVoice(sess) }, t("voiceJoin"))
-              : el("button", { type: "button", className: "underlined-action", onClick: () => voiceClient.disconnect() }, t("voiceLeave"))
+            callStatus
           ),
-          cv.dispatcher_joined ? pttBtn : null
+          cv.dispatcher_joined ? pttBtn : null,
+          cv.call_waiting && !cv.dispatcher_joined ? el("button", { type: "button", className: "underlined-action", onClick: cancelLiveCall }, t("cancelCallRequest")) : null
         )
       );
     }
@@ -1329,6 +1344,46 @@ export function mountCallerView(container, routeInfo = {}) {
       ),
       el("p", { className: "emergency-quiet-line" }, `${t("emergencyPrefix")} `, el("a", { href: "tel:1122", className: "underlined-action" }, t("call1122")))
     );
+  }
+
+  async function requestLiveCall(button) {
+    if (requestingCall || submitting || noteStarting || noteRecording) return;
+    playback.unlock();
+    requestingCall = true;
+    if (button) button.disabled = true;
+    try {
+      const existing = callerSession();
+      let session = existing || noteTicket;
+      if (!session) {
+        const { data } = await api.createCase({
+          desk, pin: scenePin, witness_pin: witnessPin, text: detailsText.trim() || null, request_call: true,
+        });
+        session = { case_id: data.case_id, token: data.caller_token, isTracking: false };
+      } else {
+        await api.caseAction(session.case_id, session.token, { action: "request_call" });
+      }
+      if (destroyed) return;
+      if (!existing) {
+        setSession("caller", session);
+        clearNote();
+        renderTrackerShell();
+      }
+      joinCallerVoice(session);
+      void uploadPhotos(session);
+      void pollTracker();
+    } catch (error) { if (!destroyed) pushToast({ message: error.detail || error.message, tone: "rust" }); }
+    finally { requestingCall = false; if (button) button.disabled = false; }
+  }
+
+  async function cancelLiveCall() {
+    const session = callerSession();
+    if (!session || requestingCall) return;
+    try {
+      await api.caseAction(session.case_id, session.token, { action: "cancel_call" });
+      voiceClient.disconnect();
+      voiceConnected = false;
+      await pollTracker();
+    } catch (error) { pushToast({ message: error.detail || error.message, tone: "rust" }); }
   }
 
   async function uploadPhotos(sess) {

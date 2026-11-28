@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from backend.readback import apply_readbacks, make_readback, synthesize
+from backend.api import operator_details
 from backend.media import MAX_PHOTOS, encode_media, scene_photo
 from backend.voice import TALKING_DISPATCHERS, _pcm16_to_wav_bytes
 from location_support import LivePositions, spoken_location
@@ -182,7 +183,10 @@ def view(case, actor):
         result["assessment"] = apply_readbacks(case.get("assessment"), records)
     if role == "caller" and records:
         result["readback"] = {k: records[-1][k] for k in ("id", "script", "state")}
+    if role == "dispatcher":
+        result["operator_details"] = next((e["detail"] for e in reversed(case["events"]) if e["type"] == "operator_details"), None)
     if role != "tracking":
+        result["call_waiting"] = bool(case.get("call_waiting")) and case["status"] not in ("closed", "referred")
         result["media"] = [{"kind": k, "id": i} for k, i in media.get(case["case_id"], {})]
     if role != "tracking" and case["status"] not in {"closed", "referred"}:
         result["dispatcher_joined"] = case["case_id"] in TALKING_DISPATCHERS
@@ -263,6 +267,7 @@ def create_case(data: dict):
         "pin_confirmed": False, "reconnect_requested": False, "turns": [],
         "assessment": None, "assignments": [], "events": [], "whatsapp_preview": None
     }
+    case["call_waiting"] = data.get("request_call") is True
     cases[case_id] = case
     event(case, "received", "caller", call_receipt_id="demo-call-" + case_id)
     if report:
@@ -273,7 +278,8 @@ def create_case(data: dict):
 @router.get("/cases")
 def list_cases(request: Request):
     actor = actor_for(request, "dispatcher")
-    return {"cases": [{k: case[k] for k in ("case_id", "desk", "status", "created_at")}
+    return {"cases": [{k: case[k] for k in ("case_id", "desk", "status", "created_at")} |
+                      {"call_waiting": bool(case.get("call_waiting")) and case["status"] not in ("closed","referred")}
                       for case in cases.values() if case["desk"] == actor["desk"]]}
 
 
@@ -325,7 +331,7 @@ def case_action(case_id: str, data: dict, request: Request):
     actor = actor_for(request, "dispatcher", "caller")
     case = pick_case(case_id, actor)
     action = require_text(data.get("action"))
-    if (action in ("set_pin", "readback_reply", "readback_played", "caller_followup")) != (actor["role"] == "caller"):
+    if (action in ("set_pin", "readback_reply", "readback_played", "caller_followup", "request_call", "cancel_call")) != (actor["role"] == "caller"):
         raise HTTPException(403, "This action belongs to the other role.")
     key = log_key(request, case_id, data)
     if key in actions:
@@ -333,7 +339,14 @@ def case_action(case_id: str, data: dict, request: Request):
     status = case["status"]
     if status in {"closed", "referred"} and action != "reopen":
         raise HTTPException(409, "Reopen the case first.")
-    if action == "caller_followup":
+    detail = {"reason": data.get("reason")}
+    if action in ("request_call", "cancel_call"):
+        case["call_waiting"] = action == "request_call"
+    elif action == "operator_details":
+        detail = operator_details(data)
+        if status == "received":
+            case["status"] = "under_review"
+    elif action == "caller_followup":
         text = require_text(data.get("text"))
         if len(text) > 1500:
             raise HTTPException(422, "Keep the update to 1500 characters.")
@@ -397,7 +410,7 @@ def case_action(case_id: str, data: dict, request: Request):
     else:
         raise HTTPException(422, "Unknown case action.")
     if action != "approve":
-        event(case, action, actor["role"], reason=data.get("reason"))
+        event(case, action, actor["role"], **detail)
     actions[key] = data
     return view(case, actor)
 
@@ -575,6 +588,7 @@ async def voice(ws: WebSocket):
             if role == "dispatcher" and command in ("join_conversation", "leave_conversation"):
                 if command == "join_conversation":
                     TALKING_DISPATCHERS.add(case["case_id"])
+                    case["call_waiting"] = False
                 else:
                     TALKING_DISPATCHERS.discard(case["case_id"])
                     active = False

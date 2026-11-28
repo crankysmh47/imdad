@@ -31,6 +31,7 @@ export function sortCasesByUrgency(cases, detailsMap) {
     const sa = STATUS_WEIGHT[a.status] ?? 1;
     const sb = STATUS_WEIGHT[b.status] ?? 1;
     if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
+    if (Boolean(a.call_waiting) !== Boolean(b.call_waiting)) return a.call_waiting ? -1 : 1;
     const ua = URGENCY_WEIGHT[da?.assessment?.urgency] ?? 0;
     const ub = URGENCY_WEIGHT[db?.assessment?.urgency] ?? 0;
     if (ua !== ub) return ub - ua;
@@ -145,7 +146,7 @@ export function createQueuePane({
       const humanId = formatHumanCaseId(item.case_id, item.desk);
       const isSelected = item.case_id === selectedCaseId;
       const isNew = newCaseIds.has(item.case_id);
-      const typeLabel = tags.length ? tags.join(" · ") : "";
+      const typeLabel = detail?.operator_details?.category ? t("type_" + detail.operator_details.category) : tags.join(" · ");
 
       const caseCell = el(
         "td",
@@ -170,7 +171,7 @@ export function createQueuePane({
           },
         },
         caseCell,
-        el("td", {}, el("span", { className: statusChipClass(item.status) }, tStatus(item.status))),
+        el("td", {}, el("span", { className: item.call_waiting ? "status-chip status-chip-amber" : statusChipClass(item.status) }, item.call_waiting ? t("dispatcherCallWaitingShort") : tStatus(item.status))),
         el(
           "td",
           { style: "text-align:end;" },

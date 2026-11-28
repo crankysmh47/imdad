@@ -35,7 +35,14 @@ export function fileBase64(file) {
 }
 
 export function scenePhotoInput(onChoose) {
-  return el("label", { className: "field" }, el("span", { className: "field-label" }, t("scenePhotos")),
-    el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true,
-      onChange: (event) => onChoose([...event.target.files]) }));
+  const count = el("span", { className: "field-hint", role: "status" });
+  return el("label", { className: "scene-photo-picker" },
+    el("span", { className: "btn btn-compact", "aria-hidden": "true" }, t("scenePhotos")),
+    el("input", { type: "file", className: "sr-only", "aria-label": t("scenePhotos"),
+      accept: "image/jpeg,image/png,image/webp", multiple: true, onChange: (event) => {
+        const files = [...event.target.files];
+        count.textContent = files.length ? t("photoSelectionCount") + " " + Math.min(files.length, 4) : "";
+        onChoose(files);
+      } }),
+    count);
 }

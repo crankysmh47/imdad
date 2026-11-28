@@ -431,6 +431,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       caseId: caseView?.case_id || null,
       token,
       latestCallerTurnText: latestCallerTurn?.text || "",
+      waiting: Boolean(caseView?.call_waiting),
       latestRecordingId: caseView?.media?.filter((item) => item.kind === "voice").at(-1)?.id || null,
       hasDemoCallerToken,
     });
@@ -886,6 +887,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           renderAnalysis();
         }
       },
+      onOperatorDetails: (payload) => runCaseAction("operator_details", payload),
       onReviewNewInfo: () => runCaseAction("review_new_info"),
       onRequestReconnect: () => runCaseAction("request_reconnect"),
       onLinkCase: (id) => runCaseAction("link_case", { witness_case_id: id }),
