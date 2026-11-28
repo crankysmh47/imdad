@@ -17,6 +17,7 @@ import {
   formatEta,
   formatTimestamp,
   haversineKm,
+  suggestedDispatchUnit,
 } from "../core/utils.js";
 import { icon, iconForCapability } from "../core/icons.js";
 import { t, tStatus, tUrgency, tHazardKey, tHazardVal } from "../core/i18n.js";
@@ -41,6 +42,8 @@ export function createAnalysisPane({
   onHoverEvidence = () => {},
   onRefreshCase = () => {},
   onRunDemo = () => {},
+  onLinkCase = () => {},
+  onOpenCase = () => {},
 } = {}) {
   let overrideReasonText = "";
   let dispositionReasonText = "";
@@ -67,12 +70,12 @@ export function createAnalysisPane({
         el(
           "div",
           { className: "analysis-section", style: "text-align:center;padding:24px 16px;" },
-          el("p", { style: "margin:0 0 12px;color:var(--ink-1);font-size:0.9rem;" }, t("selectCasePrompt")),
-          el(
+          el("p", { style: "margin:0 0 12px;color:var(--ink-1);font-size:0.9rem;" }, getMode() === "fixture" ? t("selectCasePrompt") : t("queueOpenCase")),
+          getMode() === "fixture" ? el(
             "button",
             { type: "button", className: "btn btn-amber", onClick: onRunDemo },
             t("runDemo60")
-          )
+          ) : null
         )
       );
       return;
@@ -329,17 +332,15 @@ export function createAnalysisPane({
 
     // 4. Ranked units + one primary soft-amber Dispatch CTA
     const candidates = caseView.candidates || [];
-    const recommendedCap = assessment?.resources?.[0] || null;
-    const recommendedUnit =
-      (recommendedCap && candidates.find((c) => c.capability === recommendedCap)) || candidates[0] || null;
+    const recommendedUnit = suggestedDispatchUnit(caseView);
     const effectiveSelectedId =
-      candidates.some((c) => c.unit_id === selectedUnitId) ? selectedUnitId : recommendedUnit?.unit_id || null;
+      candidates.some((c) => c.unit_id === selectedUnitId) ? selectedUnitId : (recommendedUnit || candidates[0])?.unit_id || null;
     const selectedUnit = candidates.find((c) => c.unit_id === effectiveSelectedId) || null;
 
     const needsManualReason =
       !assessment ||
       assessment.revision == null ||
-      (selectedUnit && !(assessment.resources || []).includes(selectedUnit.capability));
+      (selectedUnit && selectedUnit.capability !== recommendedUnit?.capability);
 
     const unitsSec = el(
       "div",
@@ -540,6 +541,23 @@ export function createAnalysisPane({
         )
       )
     );
+
+    const related = [
+      ...(caseView.linked_to ? [caseView.linked_to] : []),
+      ...(caseView.linked_cases || []),
+    ];
+    const duplicates = caseView.linked_to ? [] : caseView.possible_duplicates || [];
+    if (related.length || duplicates.length) {
+      scroll.appendChild(el("details", { className: "analysis-section" },
+        el("summary", {}, "Related reports"),
+        ...related.map((id) => el("div", {},
+          el("button", { type: "button", className: "underlined-action", onClick: () => onOpenCase(id) },
+            formatHumanCaseId(id, caseView.desk)))),
+        ...duplicates.map(({ case_id, distance_meters }) => el("div", {},
+          el("button", { type: "button", className: "underlined-action", onClick: () => onLinkCase(case_id) },
+            `Link ${formatHumanCaseId(case_id, caseView.desk)} (${distance_meters} m)`))),
+      ));
+    }
 
     // 7. Audit event history
     if (Array.isArray(caseView.events) && caseView.events.length) {

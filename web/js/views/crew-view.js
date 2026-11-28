@@ -14,7 +14,7 @@ import {
   formatCoord,
   formatEta,
   formatTimestamp,
-  buildSimulatedRoute,
+  assignmentRoute,
   uuid,
 } from "../core/utils.js";
 import { t, tStatus, tHazardKey, tHazardVal } from "../core/i18n.js";
@@ -127,7 +127,9 @@ export function mountCrewView(container) {
       el("label", { className: "field" }, el("span", { className: "field-label" }, t("crewIdLabel")), unitInput),
       el("label", { className: "field" }, el("span", { className: "field-label" }, t("passcodeLabel")), passInput),
       submitBtn,
-      el("div", { className: "field-hint" }, t("fixtureHintCrew"))
+      getState().health.mode === "fixture" && getState().health.ready
+        ? el("div", { className: "field-hint" }, t("fixtureHintCrew"))
+        : null
     );
 
     const pageHead = el(
@@ -360,12 +362,11 @@ export function mountCrewView(container) {
       window.L.circleMarker([active.pin[1], active.pin[0]], { radius: 8, color: "#FBFBF3", weight: 2, fillColor: "#B84328", fillOpacity: 1 }).addTo(routeGroup);
       pts.push([active.pin[1], active.pin[0]]);
     }
-    const rawCoords = active.route?.coordinates || (active.start && active.pin ? [active.start, active.pin] : null);
-    if (rawCoords && rawCoords.length >= 2) {
-      const coords = rawCoords.length <= 2 ? buildSimulatedRoute(rawCoords[0], rawCoords[rawCoords.length - 1], 24) : rawCoords;
+    const route = assignmentRoute(active);
+    if (route) {
       window.L.polyline(
-        coords.map(([lng, lat]) => [lat, lng]),
-        { color: "#215E46", weight: 3.5, dashArray: active.source === "fixture" || rawCoords.length <= 2 ? "6 4" : undefined }
+        route.coords.map(([lng, lat]) => [lat, lng]),
+        { color: "#215E46", weight: 3.5, dashArray: route.simulated ? "6 4" : undefined }
       ).addTo(routeGroup);
     }
     if (pts.length >= 2) brandMapHandle.map.fitBounds(pts, { padding: [44, 44], maxZoom: 15 });

@@ -20,7 +20,9 @@ import {
   formatTimestamp,
   formatElapsed,
   suggestDeskFromPin,
-  buildSimulatedRoute,
+  assignmentRoute,
+  trackingUrl,
+  safeJsonSet,
 } from "../core/utils.js";
 import { t, tStatus } from "../core/i18n.js";
 import { api } from "../core/api.js";
@@ -63,18 +65,20 @@ export function mountCallerView(container, routeInfo = {}) {
   let voiceTimerStart = null;
   let voiceTimerInterval = null;
   let voiceTurnsSent = 0;
+  let voicePress = null;
+  let startingVoice = false;
+  let voiceLimit = null;
+  let voiceConnectTask = null;
+  const voiceEvents = new AbortController();
 
   const capture = createAudioCapture();
   const playback = createAudioPlayback();
-  let readyPromiseResolve = null;
+  let completeVoiceConnect = null;
 
   const voiceClient = createVoiceClient({
     onReady: () => {
       voiceConnected = true;
-      if (readyPromiseResolve) {
-        readyPromiseResolve();
-        readyPromiseResolve = null;
-      }
+      completeVoiceConnect?.();
       if (!destroyed) syncVoiceInlineUi();
     },
     onAudio: (buf) => {
@@ -82,23 +86,27 @@ export function mountCallerView(container, routeInfo = {}) {
     },
     onError: (detail) => {
       voiceStatusMsg = detail || t("voiceErrSocket");
-      if (readyPromiseResolve) {
-        readyPromiseResolve();
-        readyPromiseResolve = null;
-      }
+      completeVoiceConnect?.(new Error(voiceStatusMsg));
+      stopCallerPtt();
       pushToast({ message: voiceStatusMsg, tone: "rust" });
       if (!destroyed) syncVoiceInlineUi();
     },
     onStatus: (st) => {
       voiceConnected = st === "ready";
+      if (!voiceConnected && voiceListening) stopCallerPtt();
       if (!destroyed) syncVoiceInlineUi();
     },
   });
 
-  const isTrackingLink = Boolean(routeInfo.track && routeInfo.caseId);
-  if (isTrackingLink) {
-    setSession("caller", { case_id: routeInfo.caseId, token: routeInfo.track, isTracking: true });
+  if (routeInfo.track && routeInfo.caseId) {
+    setSession("tracking", { case_id: routeInfo.caseId, token: routeInfo.track, isTracking: true });
+    const url = new URL(location.href);
+    url.searchParams.delete("track");
+    url.searchParams.delete("case");
+    url.hash = "caller";
+    history.replaceState(null, "", url);
   }
+  const callerSession = () => getState().sessions.tracking || getState().sessions.caller;
 
   let trackerMountEl = null;
   let mapCityEl = null;
@@ -174,66 +182,120 @@ export function mountCallerView(container, routeInfo = {}) {
    * Ensure a case ticket exists on the server before streaming caller audio in
    * "Voice message" or "Talk to rescue" tabs, then connect /api/v1/voice as caller.
    */
-  async function ensureCallerVoiceSocket() {
+  function ensureCallerVoiceSocket() {
+    voiceConnectTask ??= connectCaller().finally(() => { voiceConnectTask = null; });
+    return voiceConnectTask;
+  }
+
+  async function connectCaller() {
     let sess = getState().sessions.caller;
-    if (!sess || !sess.case_id || !sess.token || sess.isTracking) {
-      const cleanText = detailsText.trim() || null;
+    if (!sess || !sess.case_id || !sess.token) {
       const { data } = await api.createCase({
         desk,
         pin: scenePin,
         witness_pin: witnessPin,
-        text: cleanText,
       });
+      if (destroyed) return;
       sess = { case_id: data.case_id, token: data.caller_token, isTracking: false };
       setSession("caller", sess);
     }
     if (voiceClient.isReady()) return sess;
 
-    await new Promise((resolve) => {
-      readyPromiseResolve = resolve;
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => completeVoiceConnect?.(new Error(t("voiceErrSocket"))), 7000);
+      completeVoiceConnect = (error) => {
+        completeVoiceConnect = null;
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve();
+      };
       voiceClient.connect({ caseId: sess.case_id, token: sess.token });
-      setTimeout(() => {
-        if (readyPromiseResolve) {
-          readyPromiseResolve();
-          readyPromiseResolve = null;
-        }
-      }, 2500);
     });
     return sess;
   }
 
-  async function startCallerPtt(timerEl) {
-    if (voiceListening) return;
+  async function startCallerPtt(press, timerEl) {
+    startingVoice = true;
     try {
       await ensureCallerVoiceSocket();
-      await capture.start((pcmBuf) => voiceClient.sendPcm(pcmBuf));
-      voiceClient.sendTurnStart();
+      if (destroyed || voicePress !== press) return;
+      playback.stopPlayback();
+      await capture.start((pcmBuf) => {
+        if (voiceListening) voiceClient.sendPcm(pcmBuf);
+      });
+      if (destroyed || voicePress !== press) {
+        capture.stop();
+        return;
+      }
+      if (!voiceClient.sendTurnStart()) {
+        capture.stop();
+        throw new Error(t("voiceErrSocket"));
+      }
       voiceListening = true;
       voiceTimerStart = new Date().toISOString();
       voiceStatusMsg = t("voiceMsgRecording");
       if (timerEl) timerEl.textContent = "00:00";
       voiceTimerInterval = setInterval(() => {
-        if (timerEl && voiceTimerStart) timerEl.textContent = formatElapsed(voiceTimerStart);
+        const indicator = voiceUiMount?.querySelector("[data-voice-timer]");
+        if (indicator && voiceTimerStart) indicator.textContent = formatElapsed(voiceTimerStart);
       }, 400);
+      voiceLimit = setTimeout(stopCallerPtt, 59000);
       syncVoiceInlineUi();
     } catch (err) {
+      capture.stop();
+      if (destroyed || voicePress !== press) return;
+      voicePress = null;
       const code = err?.code;
-      voiceStatusMsg = code === "no_device" ? t("voiceErrNoDevice") : code === "unsupported" ? t("voiceErrUnsupported") : t("voiceErrDenied");
+      voiceStatusMsg = code === "no_device" ? t("voiceErrNoDevice") : code === "unsupported" ? t("voiceErrUnsupported") : code === "denied" ? t("voiceErrDenied") : err.message;
       pushToast({ message: voiceStatusMsg, tone: "rust" });
       syncVoiceInlineUi();
+    } finally {
+      startingVoice = false;
     }
   }
 
   function stopCallerPtt() {
+    voicePress = null;
     if (!voiceListening) return;
     capture.stop();
-    voiceClient.sendTurnEnd();
+    clearTimeout(voiceLimit);
+    const sent = voiceClient.sendTurnEnd();
     voiceListening = false;
     stopVoiceTimer();
-    voiceTurnsSent += 1;
-    voiceStatusMsg = t("voiceMsgReady");
+    if (sent) voiceTurnsSent += 1;
+    voiceStatusMsg = t(sent ? "voiceMsgReady" : "voiceErrSocket");
     syncVoiceInlineUi();
   }
+
+  function pressVoice(event, timerEl = null) {
+    event.preventDefault();
+    if (voicePress || startingVoice) return;
+    const press = { key: event.code, pointer: event.pointerId };
+    voicePress = press;
+    void startCallerPtt(press, timerEl);
+  }
+
+  const releaseOptions = { signal: voiceEvents.signal };
+  for (const event of ["pointerup", "pointercancel"]) {
+    window.addEventListener(event, (e) => {
+      if (voicePress && e.pointerId === voicePress.pointer) stopCallerPtt();
+    }, releaseOptions);
+  }
+  window.addEventListener("keyup", (e) => {
+    if (voicePress && e.code === voicePress.key) stopCallerPtt();
+  }, releaseOptions);
+  window.addEventListener("blur", stopCallerPtt, releaseOptions);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopCallerPtt();
+  }, releaseOptions);
+
+  const voiceHoldEvents = (timerEl = null) => ({
+    "aria-pressed": String(voiceListening),
+    onPointerdown: (e) => { if (e.button === 0) pressVoice(e, timerEl); },
+    onKeydown: (e) => {
+      if (!e.repeat && (e.code === "Space" || e.key === "Enter")) pressVoice(e, timerEl);
+    },
+  });
 
   function syncVoiceInlineUi() {
     if (voiceUiMount) renderInlineVoicePanel(voiceUiMount);
@@ -244,31 +306,14 @@ export function mountCallerView(container, routeInfo = {}) {
     clearNode(mountEl);
     if (reportMethod === "choose") return;
 
-    const timerSpan = el("span", { className: "mono", style: "font-size:0.8125rem;color:var(--ink-2);" }, voiceTimerStart ? formatElapsed(voiceTimerStart) : "00:00");
+    const timerSpan = el("span", { className: "mono", dataset: { voiceTimer: "" }, style: "font-size:0.8125rem;color:var(--ink-2);" }, voiceTimerStart ? formatElapsed(voiceTimerStart) : "00:00");
     const holdBtn = el(
       "button",
       {
         type: "button",
         className: voiceListening ? "btn btn-rust" : "btn btn-green",
-        style: "width:100%;",
-        onPointerdown: (e) => {
-          e.preventDefault();
-          startCallerPtt(timerSpan);
-        },
-        onPointerup: () => stopCallerPtt(),
-        onPointercancel: () => stopCallerPtt(),
-        onKeydown: (e) => {
-          if ((e.code === "Space" || e.key === "Enter") && !voiceListening) {
-            e.preventDefault();
-            startCallerPtt(timerSpan);
-          }
-        },
-        onKeyup: (e) => {
-          if ((e.code === "Space" || e.key === "Enter") && voiceListening) {
-            e.preventDefault();
-            stopCallerPtt();
-          }
-        },
+        style: "width:100%;touch-action:none;",
+        ...voiceHoldEvents(timerSpan),
       },
       voiceListening ? t("voiceMsgRecording") : reportMethod === "voice_msg" ? t("voiceMsgRecordHold") : t("voiceHold")
     );
@@ -302,6 +347,7 @@ export function mountCallerView(container, routeInfo = {}) {
 
   function renderIntake() {
     cleanupPoll();
+    trackerMountEl = null;
     teardownShellAndMap();
     clearNode(container);
 
@@ -396,13 +442,17 @@ export function mountCallerView(container, routeInfo = {}) {
     voiceUiMount = el("div", { className: "voice-inline-box hidden" });
 
     const setMethod = (nextMethod) => {
+      stopCallerPtt();
       reportMethod = nextMethod;
       Object.entries(methodBtns).forEach(([k, b]) => b.setAttribute("aria-selected", k === nextMethod ? "true" : "false"));
       chooseSection.classList.toggle("hidden", nextMethod !== "choose");
       voiceUiMount.classList.toggle("hidden", nextMethod === "choose");
       renderInlineVoicePanel(voiceUiMount);
       if (nextMethod === "talk") {
-        ensureCallerVoiceSocket().catch(() => {});
+        ensureCallerVoiceSocket().catch((error) => {
+          voiceStatusMsg = error.message;
+          syncVoiceInlineUi();
+        });
       }
     };
 
@@ -551,7 +601,7 @@ export function mountCallerView(container, routeInfo = {}) {
 
           // If voice session already created the case, update its pin if changed and open tracker
           const existingSess = getState().sessions.caller;
-          if (existingSess && existingSess.case_id && existingSess.token && !existingSess.isTracking && voiceTurnsSent > 0) {
+          if (existingSess && existingSess.case_id && existingSess.token && reportMethod !== "choose") {
             if (scenePin) {
               try {
                 await api.caseAction(existingSess.case_id, existingSess.token, {
@@ -589,17 +639,21 @@ export function mountCallerView(container, routeInfo = {}) {
                 : "Incident reported";
           }
 
+          const request = { desk, pin: scenePin, witness_pin: witnessPin, text: finalText };
+          if (reportMethod === "choose" && navigator.onLine === false) {
+            safeJsonSet("ng.outbox", request, "sessionStorage");
+            errBanner.textContent = "Saved on this device. The training report will be sent when you reconnect.";
+            errBanner.classList.remove("hidden");
+            return;
+          }
+
           submitting = true;
           submitBtn.disabled = true;
           submitBtn.textContent = t("submitting");
 
           try {
-            const { data } = await api.createCase({
-              desk,
-              pin: scenePin,
-              witness_pin: witnessPin,
-              text: finalText,
-            });
+            const { data } = await api.createCase(request);
+            if (destroyed) return;
             setSession("caller", { case_id: data.case_id, token: data.caller_token, isTracking: false });
             pushToast({ message: `Report received: ${formatHumanCaseId(data.case_id, desk)}` });
             renderTrackerShell();
@@ -672,6 +726,7 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   function renderTrackerShell() {
+    voiceUiMount = null;
     teardownShellAndMap();
     clearNode(container);
 
@@ -733,17 +788,17 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   async function pollTracker() {
-    const sess = getState().sessions.caller;
+    const sess = callerSession();
     if (!sess || !sess.case_id || !sess.token || destroyed) return;
     try {
       const { data } = await api.getCase(sess.case_id, sess.token);
-      if (destroyed) return;
+      if (destroyed || callerSession() !== sess) return;
       activeCaseView = data;
       renderTrackerSection();
       updateTrackerMap(data);
     } catch (err) {
       if (destroyed || err?.code === "ABORTED") return;
-      if (err?.status === 401 || err?.status === 403) {
+      if ([401, 403, 404].includes(err?.status)) {
         cleanupPoll();
         if (trackerMountEl) {
           clearNode(trackerMountEl);
@@ -758,8 +813,7 @@ export function mountCallerView(container, routeInfo = {}) {
                   type: "button",
                   className: "btn btn-compact",
                   onClick: () => {
-                    setSession("caller", null);
-                    renderIntake();
+                    resetReport();
                   },
                 },
                 t("startNewReport")
@@ -791,12 +845,11 @@ export function mountCallerView(container, routeInfo = {}) {
         window.L.circleMarker([a.start[1], a.start[0]], { radius: 6, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 }).addTo(routeGroup);
         pts.push([a.start[1], a.start[0]]);
       }
-      const rawCoords = a.route?.coordinates || (a.start && a.pin ? [a.start, a.pin] : null);
-      if (rawCoords && rawCoords.length >= 2) {
-        const lineCoords = rawCoords.length <= 2 ? buildSimulatedRoute(rawCoords[0], rawCoords[rawCoords.length - 1], 24) : rawCoords;
+      const route = assignmentRoute(a);
+      if (route) {
         window.L.polyline(
-          lineCoords.map(([lng, lat]) => [lat, lng]),
-          { color: "#215E46", weight: 3.5, dashArray: a.source === "fixture" || rawCoords.length <= 2 ? "6 4" : undefined }
+          route.coords.map(([lng, lat]) => [lat, lng]),
+          { color: "#215E46", weight: 3.5, dashArray: route.simulated ? "6 4" : undefined }
         ).addTo(routeGroup);
       }
     }
@@ -807,7 +860,7 @@ export function mountCallerView(container, routeInfo = {}) {
   function renderTrackerSection() {
     if (!trackerMountEl || destroyed) return;
     clearNode(trackerMountEl);
-    const sess = getState().sessions.caller;
+    const sess = callerSession();
     const cv = activeCaseView;
 
     if (!cv) {
@@ -883,9 +936,10 @@ export function mountCallerView(container, routeInfo = {}) {
     trackerMountEl.appendChild(unitsBox);
 
     // Simulated WhatsApp preview (caller only)
-    if (cv.whatsapp_preview) {
-      const wa = cv.whatsapp_preview;
-      const fullLink = `${window.location.origin}${wa.tracking_path}`;
+    const wa = cv.whatsapp_preview;
+    const tracking = wa?.simulated === true ? trackingUrl(wa.tracking_path) : null;
+    if (tracking) {
+      const fullLink = tracking.href;
       trackerMountEl.appendChild(
         el(
           "div",
@@ -904,7 +958,7 @@ export function mountCallerView(container, routeInfo = {}) {
             el(
               "div",
               { style: "display:flex;flex-wrap:wrap;gap:12px;align-items:center;" },
-              el("a", { href: wa.tracking_path, target: "_blank", rel: "noopener", className: "btn btn-compact btn-amber" }, t("whatsappOpenLink")),
+              el("a", { href: fullLink, target: "_blank", rel: "noopener noreferrer", className: "btn btn-compact btn-amber" }, t("whatsappOpenLink")),
               el(
                 "button",
                 {
@@ -934,12 +988,9 @@ export function mountCallerView(container, routeInfo = {}) {
         {
           type: "button",
           className: voiceListening ? "btn btn-rust" : "btn btn-green",
+          style: "touch-action:none;",
           disabled: !voiceConnected,
-          onPointerdown: (e) => {
-            e.preventDefault();
-            startCallerPtt(null);
-          },
-          onPointerup: () => stopCallerPtt(),
+          ...voiceHoldEvents(),
         },
         voiceListening ? t("voiceListening") : t("voiceHold")
       );
@@ -969,24 +1020,7 @@ export function mountCallerView(container, routeInfo = {}) {
           {
             type: "button",
             className: "underlined-action",
-            onClick: () => {
-              setSession("caller", null);
-              activeCaseView = null;
-              reportMethod = "choose";
-              incidentType = "crash";
-              desk = "rawalpindi";
-              manualDeskOverride = false;
-              detailsText = "";
-              scenePin = null;
-              witnessPin = null;
-              formError = "";
-              voiceTurnsSent = 0;
-              voiceStatusMsg = "";
-              if (window.location.search) {
-                window.history.replaceState(null, "", `${window.location.pathname}#caller`);
-              }
-              renderIntake();
-            },
+            onClick: resetReport,
           },
           t("startNewReport")
         )
@@ -995,8 +1029,27 @@ export function mountCallerView(container, routeInfo = {}) {
     );
   }
 
+  function resetReport() {
+    const tracking = callerSession()?.isTracking;
+    stopCallerPtt();
+    voiceClient.disconnect();
+    setSession(tracking ? "tracking" : "caller", null);
+    activeCaseView = null;
+    reportMethod = "choose";
+    incidentType = "crash";
+    desk = "rawalpindi";
+    manualDeskOverride = false;
+    detailsText = "";
+    scenePin = null;
+    witnessPin = null;
+    formError = "";
+    voiceTurnsSent = 0;
+    voiceStatusMsg = "";
+    renderCurrent();
+  }
+
   function renderCurrent() {
-    const sess = getState().sessions.caller;
+    const sess = callerSession();
     if (sess && sess.case_id && sess.token && (sess.isTracking || voiceTurnsSent === 0 || activeCaseView)) {
       renderTrackerShell();
     } else {
@@ -1009,6 +1062,9 @@ export function mountCallerView(container, routeInfo = {}) {
   return {
     destroy() {
       destroyed = true;
+      voiceEvents.abort();
+      stopCallerPtt();
+      completeVoiceConnect?.(new Error(t("voiceErrSocket")));
       cleanupPoll();
       stopVoiceTimer();
       capture.stop();

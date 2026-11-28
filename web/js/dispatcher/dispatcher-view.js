@@ -8,7 +8,7 @@
  *   thick-ruled Incident analysis & dispatch panel (right)
  */
 
-import { el, clearNode, buildSimulatedRoute, uuid } from "../core/utils.js";
+import { el, clearNode, assignmentRoute, buildSimulatedRoute, formatHumanCaseId, suggestedDispatchUnit, uuid } from "../core/utils.js";
 import { t, tStatus } from "../core/i18n.js";
 import { api } from "../core/api.js";
 import { navigate } from "../core/router.js";
@@ -217,7 +217,9 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       el("div", { className: "field" }, el("span", { className: "field-label" }, t("deskLabel")), deskSeg),
       el("label", { className: "field" }, el("span", { className: "field-label" }, t("passcodeLabel")), passInput),
       submitBtn,
-      el("div", { className: "field-hint" }, t("fixtureHintDesk"))
+      getState().health.mode === "fixture" && getState().health.ready
+        ? el("div", { className: "field-hint" }, t("fixtureHintDesk"))
+        : null
     );
 
     const pageHead = el(
@@ -254,9 +256,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     }
 
     const candidates = caseView.candidates || [];
-    const recCap = caseView.assessment?.resources?.[0] || null;
-    const recUnit = (recCap && candidates.find((c) => c.capability === recCap)) || candidates[0] || null;
-    const selUnitId = st.dispatcher.selectedUnitId || recUnit?.unit_id || null;
+    const recUnit = suggestedDispatchUnit(caseView);
+    const selUnitId = st.dispatcher.selectedUnitId || (recUnit || candidates[0])?.unit_id || null;
 
     const mapUnits = candidates.map((c) => ({
       ...c,
@@ -275,17 +276,15 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     const latestActiveAssign = [...(caseView.assignments || [])].reverse().find((a) => a.status !== "declined" && a.status !== "cleared");
     const targetPin = caseView.pin || st.dispatcher.localPins[caseView.case_id] || lastLocatingTarget?.coords || null;
 
-    if (latestActiveAssign && targetPin) {
-      const rawCoords = latestActiveAssign.route?.coordinates || [latestActiveAssign.start, targetPin];
-      const isSimulated = latestActiveAssign.source === "fixture" || rawCoords.length <= 2;
+    const assignedRoute = latestActiveAssign && assignmentRoute(latestActiveAssign);
+    if (assignedRoute) {
       route = {
-        coords: isSimulated ? buildSimulatedRoute(rawCoords[0], rawCoords[rawCoords.length - 1], 36) : rawCoords,
-        simulated: isSimulated,
-        label: isSimulated ? t("routeSimulatedLabel") : latestActiveAssign.source === "cached" ? t("routeCachedLabel") : t("routeOsrmLabel"),
+        ...assignedRoute,
+        label: assignedRoute.simulated ? t("routeSimulatedLabel") : latestActiveAssign.source === "cached" ? t("routeCachedLabel") : t("routeOsrmLabel"),
         animateUnit: latestActiveAssign.status === "en_route" || activeAnimateRouteUnitId === latestActiveAssign.unit_id,
         unit: latestActiveAssign,
       };
-    } else if (targetPin) {
+    } else if (targetPin && st.health.mode === "fixture") {
       const chosen = candidates.find((c) => c.unit_id === selUnitId);
       if (chosen && Array.isArray(chosen.start)) {
         route = {
@@ -425,6 +424,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       const { data, latencyMs } = await api.getCase(caseId, token);
       if (destroyed) return;
       setCaseDetail(data);
+      if (getState().dispatcher.selectedCaseId !== caseId) return;
       patchDispatcher({ lastLatencyMs: latencyMs, connectionStatus: "connected" });
       bindVoiceToSelectedCase();
       renderQueue();
@@ -527,10 +527,10 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     pushToast({ message: err?.detail || err?.message || "Action failed", tone: "rust" });
   }
 
-  async function runCaseAction(action, extra = {}, { undoAction = null } = {}) {
+  async function runCaseAction(action, extra = {}, { undoAction = null, targetCaseId = null } = {}) {
     const st = getState();
     const token = st.sessions.dispatcher?.token;
-    const caseId = st.dispatcher.selectedCaseId;
+    const caseId = targetCaseId || st.dispatcher.selectedCaseId;
     if (!token || !caseId) return null;
 
     const actionId = uuid();
@@ -546,7 +546,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         pushToast({
           message: `Case ${action}d.`,
           actionLabel: t("undoBtn"),
-          onAction: () => runCaseAction(undoAction.action, undoAction.extra),
+          onAction: () => runCaseAction(undoAction.action, undoAction.extra, { targetCaseId: caseId }),
         });
       }
       return data;
@@ -736,6 +736,29 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       t("queueTitle")
     );
 
+    const handoverItems = el("div", { className: "field-hint" });
+    const handover = state.health.mode === "live" ? el("details", {
+      onToggle: async (event) => {
+        if (!event.currentTarget.open) return;
+        handoverItems.textContent = "Loading handover…";
+        try {
+          const { data } = await api.handover(session.token);
+          if (destroyed || getState().sessions.dispatcher !== session) return;
+          clearNode(handoverItems);
+          for (const item of data.open_cases) {
+            const info = [tStatus(item.status), item.last_action?.type,
+              ...item.unresolved_questions, ...item.pending_resources].filter(Boolean).join(" · ");
+            handoverItems.append(el("div", {},
+              el("button", { type: "button", className: "underlined-action", onClick: () => selectCase(item.case_id) },
+                formatHumanCaseId(item.case_id, data.desk)), ` ${info.replaceAll("_", " ")}`));
+          }
+          if (!data.open_cases.length) handoverItems.textContent = "No open cases.";
+        } catch (error) {
+          if (!destroyed) handoverItems.textContent = error.detail || error.message;
+        }
+      },
+    }, el("summary", {}, "Shift handover"), handoverItems) : null;
+
     const pageHead = el(
       "div",
       { className: "disp-page-head" },
@@ -743,7 +766,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         "div",
         {},
         el("h1", { className: "page-title page-title-compact" }, session.desk === "islamabad" ? t("deskTitleIsb") : t("deskTitleRwp")),
-        el("p", { className: "page-subtitle" }, t("deskSubtitle"))
+        el("p", { className: "page-subtitle" }, t("deskSubtitle")),
+        handover
       ),
       el(
         "div",
@@ -863,6 +887,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       onConfirmPin: () => runCaseAction("confirm_pin"),
       onReviewNewInfo: () => runCaseAction("review_new_info"),
       onRequestReconnect: () => runCaseAction("request_reconnect"),
+      onLinkCase: (id) => runCaseAction("link_case", { witness_case_id: id }),
+      onOpenCase: (id) => selectCase(id),
       onReplayLocating: () => {
         const cv = getSelectedCase();
         if (cv) triggerLocatingForCase(cv, { force: true });
@@ -1043,10 +1069,10 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       const cv = getSelectedCase();
       if (!cv || !cv.pin_confirmed || !cv.candidates?.length) return;
       const st = getState().dispatcher;
-      const recCap = cv.assessment?.resources?.[0] || null;
-      const rec = (recCap && cv.candidates.find((c) => c.capability === recCap)) || cv.candidates[0];
+      if (evt.repeat) return;
+      const rec = suggestedDispatchUnit(cv);
       const unit = cv.candidates.find((c) => c.unit_id === st.selectedUnitId) || rec;
-      if (unit && cv.assessment?.revision != null && (cv.assessment.resources || []).includes(unit.capability)) {
+      if (unit && cv.assessment?.revision != null && unit.capability === rec?.capability) {
         activeAnimateRouteUnitId = unit.unit_id;
         runCaseAction("approve", { unit_id: unit.unit_id, capability: unit.capability, revision: cv.assessment.revision });
       } else {

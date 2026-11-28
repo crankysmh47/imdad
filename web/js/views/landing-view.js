@@ -48,6 +48,7 @@ export function mountLandingView(container) {
       {
         type: "button",
         className: "btn btn-amber",
+        hidden: st.health.mode !== "fixture",
         onClick: async () => {
           demoBtn.disabled = true;
           try {
@@ -74,7 +75,9 @@ export function mountLandingView(container) {
       { className: "landing-head" },
       el("h1", { className: "page-title page-title-hero" }, t("landingTitle")),
       el("p", { className: "page-subtitle" }, t("landingLead")),
-      el("div", { className: "landing-demo-row" }, demoBtn, demoStatusEl)
+      st.health.mode === "fixture" && st.health.ready
+        ? el("div", { className: "landing-demo-row" }, demoBtn, demoStatusEl)
+        : null
     );
 
     const leftStack = el(

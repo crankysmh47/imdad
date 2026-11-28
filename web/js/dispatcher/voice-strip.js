@@ -32,6 +32,9 @@ export function createVoiceStrip({
   let listeningStartedAt = null;
   let timerInterval = null;
   let spaceHeld = false;
+  let pressed = false;
+  let starting = false;
+  let turnLimit = null;
   let activeCaseId = null;
   let activeToken = null;
   let destroyed = false;
@@ -85,6 +88,7 @@ export function createVoiceStrip({
     onStatus: (wsStatus) => {
       if (destroyed) return;
       if (wsStatus === "reconnecting" || wsStatus === "error") {
+        stopListening();
         if (activeCaseId) {
           setError("socket", t("voiceErrSocket"));
         }
@@ -349,19 +353,33 @@ export function createVoiceStrip({
   }
 
   async function startListening() {
-    if (destroyed || state === "listening") return;
+    if (destroyed || starting || pressed || capture.isActive()) return;
     if (!activeCaseId || !activeToken) {
       setError("no_case", t("voiceErrNoCase"));
       return;
     }
+    if (!wsClient.isReady()) {
+      setError("socket", t("voiceErrSocket"));
+      return;
+    }
+    pressed = true;
+    starting = true;
     playback.stopPlayback();
     try {
       await capture.start((pcmBuf) => {
-        wsClient.sendPcm(pcmBuf);
+        if (pressed) wsClient.sendPcm(pcmBuf);
       });
-      wsClient.sendTurnStart();
+      if (destroyed || !pressed || !wsClient.sendTurnStart()) {
+        capture.stop();
+        pressed = false;
+        return;
+      }
       setStripState("listening");
+      turnLimit = setTimeout(stopListening, 59000);
     } catch (err) {
+      capture.stop();
+      if (destroyed || !pressed) return;
+      pressed = false;
       const code = err?.code || "denied";
       const msg =
         code === "no_device"
@@ -370,10 +388,14 @@ export function createVoiceStrip({
           ? t("voiceErrUnsupported")
           : t("voiceErrDenied");
       setError(code, msg);
+    } finally {
+      starting = false;
     }
   }
 
   function stopListening() {
+    pressed = false;
+    clearTimeout(turnLimit);
     if (!capture.isActive()) return;
     capture.stop();
     wsClient.sendTurnEnd();
@@ -428,6 +450,7 @@ export function createVoiceStrip({
   micBtn.addEventListener("pointerdown", onPointerDown);
   window.addEventListener("pointerup", onPointerUp);
   window.addEventListener("pointercancel", onPointerUp);
+  window.addEventListener("blur", onPointerUp);
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   document.addEventListener("visibilitychange", onVisibility);
@@ -492,6 +515,7 @@ export function createVoiceStrip({
 
     destroy() {
       destroyed = true;
+      stopListening();
       stopTimer();
       capture.stop();
       playback.destroy();
@@ -500,6 +524,7 @@ export function createVoiceStrip({
       micBtn.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("blur", onPointerUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("visibilitychange", onVisibility);

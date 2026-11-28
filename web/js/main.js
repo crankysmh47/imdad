@@ -4,7 +4,7 @@
  * and strict view teardown + request abort on navigation.
  */
 
-import { el, clearNode } from "./core/utils.js";
+import { el, clearNode, safeJsonGet, safeJsonSet } from "./core/utils.js";
 import { api } from "./core/api.js";
 import {
   getState,
@@ -14,6 +14,8 @@ import {
   updateLang,
   toggleReducedMotion,
   dismissToast,
+  pushToast,
+  setSession,
 } from "./core/store.js";
 import { parseRoute, onRouteChange, navigate } from "./core/router.js";
 import { mountLandingView } from "./views/landing-view.js";
@@ -28,6 +30,30 @@ const toastRoot = document.getElementById("toast-root");
 
 let activeView = null;
 let activeRouteName = "";
+let flushingDraft = false;
+
+async function sendOfflineDraft() {
+  const draft = safeJsonGet("ng.outbox", null, "sessionStorage");
+  if (!draft || flushingDraft || !navigator.onLine) return;
+  flushingDraft = true;
+  safeJsonSet("ng.outbox", null, "sessionStorage");
+  try {
+    const { data } = await api.createCase(draft);
+    setSession("caller", { case_id: data.case_id, token: data.caller_token, isTracking: false });
+    navigate("caller", { replace: true });
+  } catch {
+    safeJsonSet("ng.outbox-unconfirmed", draft, "sessionStorage");
+    pushToast({ message: "Delivery could not be confirmed. Your draft is saved. Check the desk before sending again.", tone: "rust" });
+  } finally {
+    flushingDraft = false;
+  }
+}
+
+window.addEventListener("online", sendOfflineDraft);
+document.querySelector(".skip-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  document.getElementById("main-content")?.focus();
+});
 
 function renderToasts() {
   if (!toastRoot) return;
@@ -156,6 +182,7 @@ subscribe((_state, topic) => {
 
 checkHealth().finally(() => {
   mountRoute(parseRoute());
+  if (getState().health.ready) void sendOfflineDraft();
 });
 
 onRouteChange((routeInfo) => {

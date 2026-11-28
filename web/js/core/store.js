@@ -14,8 +14,20 @@ const STORAGE_KEYS = {
   dispatcherSession: "ng_session_dispatcher",
   crewSession: "ng_session_crew",
   callerSession: "ng_session_caller",
+  trackingSession: "ng_session_tracking",
   paneWidths: "ng_dispatcher_panes_v2",
 };
+
+function restoreSession(role, legacyKey) {
+  const key = STORAGE_KEYS[`${role}Session`];
+  const current = safeJsonGet(key, null, "sessionStorage");
+  const legacy = safeJsonGet(legacyKey, null, "sessionStorage");
+  if (!legacy || (legacyKey === "ng.staff" && legacy.role !== role)) return current;
+  const session = current || (role === "tracking" ? { ...legacy, isTracking: true } : legacy);
+  safeJsonSet(key, session, "sessionStorage");
+  safeJsonSet(legacyKey, null, "sessionStorage");
+  return session;
+}
 
 function readInitialReducedMotion() {
   const saved = safeStorageGet(STORAGE_KEYS.reducedMotion, null);
@@ -33,9 +45,10 @@ const state = {
   reducedMotion: readInitialReducedMotion(),
   mapMode3d: safeStorageGet(STORAGE_KEYS.mapMode3d, "true") !== "false",
   sessions: {
-    dispatcher: safeJsonGet(STORAGE_KEYS.dispatcherSession, null),
-    crew: safeJsonGet(STORAGE_KEYS.crewSession, null),
-    caller: safeJsonGet(STORAGE_KEYS.callerSession, null),
+    dispatcher: restoreSession("dispatcher", "ng.staff"),
+    crew: restoreSession("crew", "ng.staff"),
+    caller: restoreSession("caller", "ng.caller"),
+    tracking: restoreSession("tracking", "ng.tracking"),
   },
   // Dispatcher workbench state
   dispatcher: {
@@ -128,7 +141,7 @@ export function setHealth(patch) {
 export function setSession(role, sessionObj) {
   state.sessions[role] = sessionObj;
   const key = STORAGE_KEYS[`${role}Session`];
-  if (key) safeJsonSet(key, sessionObj);
+  if (key) safeJsonSet(key, sessionObj, "sessionStorage");
   if (role === "dispatcher" && !sessionObj) {
     state.dispatcher.cases = [];
     state.dispatcher.caseDetails = {};
