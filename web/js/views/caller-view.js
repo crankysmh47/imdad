@@ -1,9 +1,12 @@
 /**
- * Caller Intake & Live Tracker View (#caller and /?track=...&case=...#caller).
- * Covers Milestone 1 (intake, SVG incident tiles radiogroup, desk auto-suggest + override,
- * Leaflet 2D map scene/witness pins, validation, double-submit protection, Urdu RTL)
- * and Milestone 3 (live tracker timeline, ETA, route map, simulated WhatsApp preview,
- * caller voice PTT + reconnect prompt, refresh persistence).
+ * Restored Civilian Intake ("Report an incident") and Live Tracker View (#caller and /?track=...&case=...#caller).
+ * Faithfully matches the original screenshots while keeping all contract-backed features:
+ * - Left: Incident map panel (#163632 header + muted brand map + 500m scale + #EBEEE3 legend) + helper + Faizabad disclosure
+ * - Right (2px dark top rule): Choose incident / Voice message / Talk to rescue segmented control,
+ *   5 custom-ring radio chips (Crash, Medical, Fire, Rescue, Other), details textarea,
+ *   Rawalpindi / Islamabad segmented desk selector with auto-suggestion, Witness location · Optional + Share my location,
+ *   soft-amber Send report button, quiet Life-threatening emergency? Call 1122 link.
+ * - Voice message & Talk to rescue tabs both stream 16 kHz mono signed 16-bit LE PCM over /api/v1/voice.
  */
 
 import {
@@ -14,79 +17,101 @@ import {
   formatCoord,
   formatEta,
   formatTimestamp,
+  formatElapsed,
   suggestDeskFromPin,
   buildSimulatedRoute,
-  uuid,
 } from "../core/utils.js";
-import { icon } from "../core/icons.js";
 import { t, tStatus } from "../core/i18n.js";
 import { api } from "../core/api.js";
 import { getState, setSession, pushToast } from "../core/store.js";
-import { renderSharedHeader, renderSharedFooter } from "./landing-view.js";
+import { initBrandLeafletMap } from "../core/brand-map-2d.js";
+import { renderShell } from "./shell.js";
 import { createAudioCapture } from "../audio/audio-capture.js";
 import { createAudioPlayback } from "../audio/audio-playback.js";
 import { createVoiceClient } from "../audio/voice-client.js";
 
 const SAMPLE_FAIZABAD_TEXT = "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔";
 const SAMPLE_FAIZABAD_PIN = [73.08694, 33.66444];
-
 const TIMELINE_STEPS = ["received", "under_review", "assigned", "en_route", "arrived"];
 
 export function mountCallerView(container, routeInfo = {}) {
   let destroyed = false;
-  let map = null;
+  let shellHandle = null;
+  let brandMapHandle = null;
   let sceneMarker = null;
   let witnessMarker = null;
   let routeGroup = null;
   let pollTimer = null;
 
   // Intake form state
+  let reportMethod = "choose"; // choose | voice_msg | talk
   let incidentType = "crash";
   let desk = "rawalpindi";
   let manualDeskOverride = false;
   let detailsText = "";
   let scenePin = null;
   let witnessPin = null;
-  let pinMode = "scene"; // scene | witness
   let submitting = false;
   let formError = "";
 
-  // Tracker / Voice state
+  // Voice / Tracker state
   let activeCaseView = null;
   let voiceConnected = false;
   let voiceListening = false;
+  let voiceStatusMsg = "";
+  let voiceTimerStart = null;
+  let voiceTimerInterval = null;
+  let voiceTurnsSent = 0;
+
   const capture = createAudioCapture();
   const playback = createAudioPlayback();
+  let readyPromiseResolve = null;
+
   const voiceClient = createVoiceClient({
     onReady: () => {
       voiceConnected = true;
-      if (!destroyed) renderTrackerSection();
+      if (readyPromiseResolve) {
+        readyPromiseResolve();
+        readyPromiseResolve = null;
+      }
+      if (!destroyed) syncVoiceInlineUi();
     },
     onAudio: (buf) => {
       if (!capture.isActive()) playback.enqueuePcm(buf);
     },
     onError: (detail) => {
-      pushToast({ message: detail || t("voiceErrSocket"), tone: "rust" });
+      voiceStatusMsg = detail || t("voiceErrSocket");
+      if (readyPromiseResolve) {
+        readyPromiseResolve();
+        readyPromiseResolve = null;
+      }
+      pushToast({ message: voiceStatusMsg, tone: "rust" });
+      if (!destroyed) syncVoiceInlineUi();
     },
     onStatus: (st) => {
       voiceConnected = st === "ready";
-      if (!destroyed) renderTrackerSection();
+      if (!destroyed) syncVoiceInlineUi();
     },
   });
 
-  // Check if opened via scoped tracking link: /?track=...&case=...#caller
   const isTrackingLink = Boolean(routeInfo.track && routeInfo.caseId);
   if (isTrackingLink) {
     setSession("caller", { case_id: routeInfo.caseId, token: routeInfo.track, isTracking: true });
   }
 
   let trackerMountEl = null;
+  let mapCityEl = null;
+  let legendCoordEl = null;
+  let voiceUiMount = null;
 
-  function cleanupMap() {
-    if (map) {
-      map.off();
-      map.remove();
-      map = null;
+  function teardownShellAndMap() {
+    if (brandMapHandle) {
+      brandMapHandle.destroy();
+      brandMapHandle = null;
+    }
+    if (shellHandle) {
+      shellHandle.destroy();
+      shellHandle = null;
     }
     sceneMarker = null;
     witnessMarker = null;
@@ -100,48 +125,27 @@ export function mountCallerView(container, routeInfo = {}) {
     }
   }
 
-  function initLeafletMap(mapEl, { interactive = true, center = [33.66444, 73.08694], zoom = 12 } = {}) {
-    cleanupMap();
-    const L = window.L;
-    if (!L || !mapEl) return;
-    map = L.map(mapEl, { center, zoom, minZoom: 10, maxZoom: 18 });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
-    }).addTo(map);
-    routeGroup = L.layerGroup().addTo(map);
-
-    if (interactive) {
-      map.on("click", (evt) => {
-        const pt = [Number(evt.latlng.lng.toFixed(5)), Number(evt.latlng.lat.toFixed(5))];
-        if (pinMode === "witness") {
-          witnessPin = pt;
-          pinMode = "scene";
-        } else {
-          scenePin = pt;
-          if (!manualDeskOverride) {
-            desk = suggestDeskFromPin(pt);
-          }
-        }
-        syncIntakeMapMarkers();
-        syncIntakeReadouts();
-      });
+  function stopVoiceTimer() {
+    if (voiceTimerInterval) {
+      clearInterval(voiceTimerInterval);
+      voiceTimerInterval = null;
     }
-    setTimeout(() => map && map.invalidateSize(false), 60);
+    voiceTimerStart = null;
   }
 
-  function makeSimplePinIcon(color, border = "#11221B") {
+  function makeBrandPinIcon(kind) {
     const L = window.L;
     return L.divIcon({
       className: "",
-      html: `<div style="width:18px;height:18px;border-radius:50%;background:${color};border:2px solid ${border};"></div>`,
-      iconSize: [18, 18],
-      iconAnchor: [9, 9],
+      html: `<div class="civilian-pin-wrap"><span class="civilian-pin-ripple"></span><span class="civilian-pin-dot ${kind === "witness" ? "is-witness" : "is-scene"}"></span></div>`,
+      iconSize: [24, 24],
+      iconAnchor: [12, 12],
     });
   }
 
   function syncIntakeMapMarkers() {
-    if (!map || !window.L) return;
+    if (!brandMapHandle || !window.L) return;
+    const map = brandMapHandle.map;
     if (sceneMarker) {
       map.removeLayer(sceneMarker);
       sceneMarker = null;
@@ -151,90 +155,177 @@ export function mountCallerView(container, routeInfo = {}) {
       witnessMarker = null;
     }
     if (scenePin) {
-      sceneMarker = window.L.marker([scenePin[1], scenePin[0]], { icon: makeSimplePinIcon("#B53827", "#F5F2EA") }).addTo(map);
+      sceneMarker = window.L.marker([scenePin[1], scenePin[0]], { icon: makeBrandPinIcon("scene") }).addTo(map);
     }
     if (witnessPin) {
-      witnessMarker = window.L.marker([witnessPin[1], witnessPin[0]], { icon: makeSimplePinIcon("#ECE8DD", "#11221B") }).addTo(map);
+      witnessMarker = window.L.marker([witnessPin[1], witnessPin[0]], { icon: makeBrandPinIcon("witness") }).addTo(map);
     }
   }
 
-  let sceneReadoutEl = null;
-  let witnessReadoutEl = null;
-  let deskSelectEl = null;
-
   function syncIntakeReadouts() {
-    if (sceneReadoutEl) sceneReadoutEl.textContent = scenePin ? formatCoord(scenePin, 5) : t("pinNotSet");
-    if (witnessReadoutEl) witnessReadoutEl.textContent = witnessPin ? formatCoord(witnessPin, 5) : "--";
-    if (deskSelectEl) deskSelectEl.value = desk;
+    if (mapCityEl) mapCityEl.textContent = desk.toUpperCase();
+    if (legendCoordEl) {
+      legendCoordEl.textContent = scenePin ? formatCoord(scenePin, 5) : t("legendPrompt");
+    }
+  }
+
+  /**
+   * Ensure a case ticket exists on the server before streaming caller audio in
+   * "Voice message" or "Talk to rescue" tabs, then connect /api/v1/voice as caller.
+   */
+  async function ensureCallerVoiceSocket() {
+    let sess = getState().sessions.caller;
+    if (!sess || !sess.case_id || !sess.token || sess.isTracking) {
+      const cleanText = detailsText.trim() || null;
+      const { data } = await api.createCase({
+        desk,
+        pin: scenePin,
+        witness_pin: witnessPin,
+        text: cleanText,
+      });
+      sess = { case_id: data.case_id, token: data.caller_token, isTracking: false };
+      setSession("caller", sess);
+    }
+    if (voiceClient.isReady()) return sess;
+
+    await new Promise((resolve) => {
+      readyPromiseResolve = resolve;
+      voiceClient.connect({ caseId: sess.case_id, token: sess.token });
+      setTimeout(() => {
+        if (readyPromiseResolve) {
+          readyPromiseResolve();
+          readyPromiseResolve = null;
+        }
+      }, 2500);
+    });
+    return sess;
+  }
+
+  async function startCallerPtt(timerEl) {
+    if (voiceListening) return;
+    try {
+      await ensureCallerVoiceSocket();
+      await capture.start((pcmBuf) => voiceClient.sendPcm(pcmBuf));
+      voiceClient.sendTurnStart();
+      voiceListening = true;
+      voiceTimerStart = new Date().toISOString();
+      voiceStatusMsg = t("voiceMsgRecording");
+      if (timerEl) timerEl.textContent = "00:00";
+      voiceTimerInterval = setInterval(() => {
+        if (timerEl && voiceTimerStart) timerEl.textContent = formatElapsed(voiceTimerStart);
+      }, 400);
+      syncVoiceInlineUi();
+    } catch (err) {
+      const code = err?.code;
+      voiceStatusMsg = code === "no_device" ? t("voiceErrNoDevice") : code === "unsupported" ? t("voiceErrUnsupported") : t("voiceErrDenied");
+      pushToast({ message: voiceStatusMsg, tone: "rust" });
+      syncVoiceInlineUi();
+    }
+  }
+
+  function stopCallerPtt() {
+    if (!voiceListening) return;
+    capture.stop();
+    voiceClient.sendTurnEnd();
+    voiceListening = false;
+    stopVoiceTimer();
+    voiceTurnsSent += 1;
+    voiceStatusMsg = t("voiceMsgReady");
+    syncVoiceInlineUi();
+  }
+
+  function syncVoiceInlineUi() {
+    if (voiceUiMount) renderInlineVoicePanel(voiceUiMount);
+    if (trackerMountEl) renderTrackerSection();
+  }
+
+  function renderInlineVoicePanel(mountEl) {
+    clearNode(mountEl);
+    if (reportMethod === "choose") return;
+
+    const timerSpan = el("span", { className: "mono", style: "font-size:0.8125rem;color:var(--ink-2);" }, voiceTimerStart ? formatElapsed(voiceTimerStart) : "00:00");
+    const holdBtn = el(
+      "button",
+      {
+        type: "button",
+        className: voiceListening ? "btn btn-rust" : "btn btn-green",
+        style: "width:100%;",
+        onPointerdown: (e) => {
+          e.preventDefault();
+          startCallerPtt(timerSpan);
+        },
+        onPointerup: () => stopCallerPtt(),
+        onPointercancel: () => stopCallerPtt(),
+        onKeydown: (e) => {
+          if ((e.code === "Space" || e.key === "Enter") && !voiceListening) {
+            e.preventDefault();
+            startCallerPtt(timerSpan);
+          }
+        },
+        onKeyup: (e) => {
+          if ((e.code === "Space" || e.key === "Enter") && voiceListening) {
+            e.preventDefault();
+            stopCallerPtt();
+          }
+        },
+      },
+      voiceListening ? t("voiceMsgRecording") : reportMethod === "voice_msg" ? t("voiceMsgRecordHold") : t("voiceHold")
+    );
+
+    const sess = getState().sessions.caller;
+    mountEl.append(
+      el(
+        "div",
+        { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;" },
+        el("strong", { style: "font-size:0.875rem;" }, reportMethod === "voice_msg" ? t("methodVoiceMsg") : t("methodTalkRescue")),
+        timerSpan
+      ),
+      el("div", { className: "field-hint" }, t("voiceMsgHint")),
+      holdBtn,
+      voiceStatusMsg ? el("div", { style: "font-size:0.8125rem;color:var(--ink-0);", role: "status" }, voiceStatusMsg) : null,
+      sess && !sess.isTracking && voiceTurnsSent > 0
+        ? el(
+            "button",
+            {
+              type: "button",
+              className: "underlined-action",
+              style: "width:fit-content;font-size:0.8125rem;",
+              onClick: () => renderTrackerShell(),
+            },
+            `Open live ticket ${formatHumanCaseId(sess.case_id, desk)}`
+          )
+        : null
+    );
   }
 
   function renderIntake() {
     cleanupPoll();
-    voiceClient.disconnect();
+    teardownShellAndMap();
     clearNode(container);
 
-    const tileOptions = [
-      { id: "crash", label: t("typeCrash"), iconName: "crash" },
-      { id: "fire", label: t("typeFire"), iconName: "fire" },
-      { id: "medical", label: t("typeMedical"), iconName: "medical" },
-      { id: "other", label: t("typeOther"), iconName: "other" },
-    ];
+    shellHandle = renderShell({
+      activeTab: "civilian",
+      breadcrumb: t("bcCivilian"),
+      onLangChange: () => renderCurrent(),
+      onMotionChange: () => renderCurrent(),
+    });
 
-    const radioButtons = [];
-    const selectTile = (id, focus = false) => {
-      incidentType = id;
-      radioButtons.forEach(({ id: rid, btn }) => {
-        const checked = rid === id;
-        btn.setAttribute("aria-checked", checked ? "true" : "false");
-        btn.tabIndex = checked ? 0 : -1;
-        if (checked && focus) btn.focus();
-      });
-    };
+    // Left column: Incident map + legend + helper + Faizabad scenario disclosure
+    mapCityEl = el("span", { className: "map-panel-city" }, desk.toUpperCase());
+    const mapBox = el("div", { className: "intake-map-canvas", role: "region", "aria-label": t("incidentMapTitle") });
+    legendCoordEl = el("span", { className: "mono", style: "font-size:0.75rem;color:var(--ink-2);" }, scenePin ? formatCoord(scenePin, 5) : t("legendPrompt"));
 
-    const radioGroup = el(
+    const mapPanel = el(
       "div",
-      { className: "incident-radiogroup", role: "radiogroup", "aria-label": t("incidentTypeLabel") },
-      ...tileOptions.map((opt, idx) => {
-        const btn = el(
-          "button",
-          {
-            type: "button",
-            role: "radio",
-            className: "incident-tile",
-            "aria-checked": incidentType === opt.id ? "true" : "false",
-            tabindex: incidentType === opt.id ? "0" : "-1",
-            onClick: () => selectTile(opt.id),
-            onKeydown: (evt) => {
-              if (evt.key === "ArrowRight" || evt.key === "ArrowDown") {
-                evt.preventDefault();
-                selectTile(tileOptions[(idx + 1) % tileOptions.length].id, true);
-              } else if (evt.key === "ArrowLeft" || evt.key === "ArrowUp") {
-                evt.preventDefault();
-                selectTile(tileOptions[(idx - 1 + tileOptions.length) % tileOptions.length].id, true);
-              }
-            },
-          },
-          icon(opt.iconName, { size: 22 }),
-          el("span", {}, opt.label)
-        );
-        radioButtons.push({ id: opt.id, btn });
-        return btn;
-      })
-    );
-
-    deskSelectEl = el(
-      "select",
-      {
-        className: "select",
-        id: "caller-desk-select",
-        value: desk,
-        onChange: (e) => {
-          desk = e.target.value;
-          manualDeskOverride = true;
-        },
-      },
-      el("option", { value: "rawalpindi" }, t("deskRawalpindi")),
-      el("option", { value: "islamabad" }, t("deskIslamabad"))
+      { className: "map-panel" },
+      el("div", { className: "map-panel-header" }, el("span", { className: "map-panel-title" }, t("incidentMapTitle")), mapCityEl),
+      mapBox,
+      el(
+        "div",
+        { className: "map-panel-legend" },
+        el("span", { className: "legend-swatch-inline" }, el("span", { className: "legend-box legend-box-rust" }), t("legendIncident")),
+        legendCoordEl
+      )
     );
 
     const textInput = el("textarea", {
@@ -249,45 +340,230 @@ export function mountCallerView(container, routeInfo = {}) {
       },
     });
 
-    const errBanner = el("div", { className: `notice notice-rust ${formError ? "" : "hidden"}`, role: "alert" }, formError);
+    let deskBtns = {};
+    const updateDeskUi = (nextDesk) => {
+      desk = nextDesk;
+      Object.entries(deskBtns).forEach(([k, btn]) => {
+        btn.setAttribute("aria-pressed", k === desk ? "true" : "false");
+      });
+      syncIntakeReadouts();
+    };
 
-    const submitBtn = el(
-      "button",
-      { type: "submit", className: "btn btn-primary", style: "width:100%;", disabled: submitting },
-      submitting ? t("submitting") : t("submitReport")
+    const disclosure = el(
+      "details",
+      { className: "scenario-disclosure" },
+      el("summary", {}, t("scenarioDisclosure")),
+      el(
+        "div",
+        { className: "scenario-disclosure-body" },
+        el("div", { className: "urdu-transcript", dir: "rtl", lang: "ur", style: "font-size:1rem;" }, SAMPLE_FAIZABAD_TEXT),
+        el(
+          "button",
+          {
+            type: "button",
+            className: "btn btn-compact",
+            style: "width:fit-content;",
+            onClick: () => {
+              incidentType = "crash";
+              selectTile("crash");
+              detailsText = SAMPLE_FAIZABAD_TEXT;
+              textInput.value = detailsText;
+              scenePin = [...SAMPLE_FAIZABAD_PIN];
+              manualDeskOverride = false;
+              updateDeskUi("rawalpindi");
+              syncIntakeMapMarkers();
+              if (brandMapHandle) brandMapHandle.map.setView([scenePin[1], scenePin[0]], 14);
+            },
+          },
+          t("useSampleCrash")
+        )
+      )
     );
 
-    const sampleBtn = el(
+    const leftCol = el(
+      "div",
+      {},
+      mapPanel,
+      el("p", { className: "field-hint", style: "margin:8px 0 0;" }, t("mapHelperTap")),
+      disclosure
+    );
+
+    // Right column: thick top rule + form
+    const methodBtns = {};
+    const chooseSection = el("div", { style: "display:flex;flex-direction:column;gap:16px;" });
+    voiceUiMount = el("div", { className: "voice-inline-box hidden" });
+
+    const setMethod = (nextMethod) => {
+      reportMethod = nextMethod;
+      Object.entries(methodBtns).forEach(([k, b]) => b.setAttribute("aria-selected", k === nextMethod ? "true" : "false"));
+      chooseSection.classList.toggle("hidden", nextMethod !== "choose");
+      voiceUiMount.classList.toggle("hidden", nextMethod === "choose");
+      renderInlineVoicePanel(voiceUiMount);
+      if (nextMethod === "talk") {
+        ensureCallerVoiceSocket().catch(() => {});
+      }
+    };
+
+    const methodSeg = el(
+      "div",
+      { className: "seg-group", role: "tablist", "aria-label": t("reportMethodLabel") },
+      ...[
+        ["choose", t("methodChoose")],
+        ["voice_msg", t("methodVoiceMsg")],
+        ["talk", t("methodTalkRescue")],
+      ].map(([id, label]) => {
+        const b = el(
+          "button",
+          {
+            type: "button",
+            role: "tab",
+            className: "seg-btn",
+            "aria-selected": reportMethod === id ? "true" : "false",
+            onClick: () => setMethod(id),
+          },
+          label
+        );
+        methodBtns[id] = b;
+        return b;
+      })
+    );
+
+    // 5 incident radio chips matching original: Crash, Medical, Fire, Rescue, Other
+    const tileOptions = [
+      { id: "crash", label: t("typeCrash") },
+      { id: "medical", label: t("typeMedical") },
+      { id: "fire", label: t("typeFire") },
+      { id: "rescue", label: t("typeRescue") },
+      { id: "other", label: t("typeOther") },
+    ];
+    const radioButtons = [];
+    const selectTile = (id, focus = false) => {
+      incidentType = id;
+      radioButtons.forEach(({ id: rid, btn }) => {
+        const checked = rid === id;
+        btn.setAttribute("aria-checked", checked ? "true" : "false");
+        btn.tabIndex = checked ? 0 : -1;
+        if (checked && focus) btn.focus();
+      });
+    };
+
+    const radioGroup = el(
+      "div",
+      { className: "radio-chip-row", role: "radiogroup", "aria-label": t("whatHappenedLabel") },
+      ...tileOptions.map((opt, idx) => {
+        const btn = el(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            className: "radio-chip",
+            "aria-checked": incidentType === opt.id ? "true" : "false",
+            tabindex: incidentType === opt.id ? "0" : "-1",
+            onClick: () => selectTile(opt.id),
+            onKeydown: (evt) => {
+              if (evt.key === "ArrowRight" || evt.key === "ArrowDown") {
+                evt.preventDefault();
+                selectTile(tileOptions[(idx + 1) % tileOptions.length].id, true);
+              } else if (evt.key === "ArrowLeft" || evt.key === "ArrowUp") {
+                evt.preventDefault();
+                selectTile(tileOptions[(idx - 1 + tileOptions.length) % tileOptions.length].id, true);
+              }
+            },
+          },
+          el("span", { className: "radio-chip-ring", "aria-hidden": "true" }),
+          el("span", {}, opt.label)
+        );
+        radioButtons.push({ id: opt.id, btn });
+        return btn;
+      })
+    );
+
+    chooseSection.append(
+      el("div", { className: "field" }, el("span", { className: "field-label" }, t("whatHappenedLabel")), radioGroup),
+      el("label", { className: "field" }, el("span", { className: "field-label" }, t("detailsLabel")), textInput)
+    );
+
+    const deskSeg = el(
+      "div",
+      { className: "seg-group", role: "group", "aria-label": t("deskLabel") },
+      ...[
+        ["rawalpindi", t("deskRawalpindi")],
+        ["islamabad", t("deskIslamabad")],
+      ].map(([id, label]) => {
+        const b = el(
+          "button",
+          {
+            type: "button",
+            className: "seg-btn",
+            "aria-pressed": desk === id ? "true" : "false",
+            onClick: () => {
+              manualDeskOverride = true;
+              updateDeskUi(id);
+            },
+          },
+          label
+        );
+        deskBtns[id] = b;
+        return b;
+      })
+    );
+
+    const witnessLabelEl = el("span", {}, witnessPin ? `${t("witnessLabel")} (${formatCoord(witnessPin, 4)})` : t("witnessLabel"));
+    const shareWitnessBtn = el(
       "button",
       {
         type: "button",
-        className: "btn btn-ghost",
+        className: "underlined-action",
         onClick: () => {
-          incidentType = "crash";
-          selectTile("crash");
-          detailsText = SAMPLE_FAIZABAD_TEXT;
-          textInput.value = detailsText;
-          scenePin = [...SAMPLE_FAIZABAD_PIN];
-          desk = "rawalpindi";
-          manualDeskOverride = false;
-          syncIntakeMapMarkers();
-          syncIntakeReadouts();
-          if (map) map.setView([scenePin[1], scenePin[0]], 14);
+          if (!navigator.geolocation) {
+            pushToast({ message: "Geolocation unavailable. Tap the map to place a scene pin.", tone: "neutral" });
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              witnessPin = [Number(pos.coords.longitude.toFixed(5)), Number(pos.coords.latitude.toFixed(5))];
+              witnessLabelEl.textContent = `${t("witnessLabel")} (${formatCoord(witnessPin, 4)})`;
+              syncIntakeMapMarkers();
+              pushToast({ message: "Witness location added.", tone: "neutral" });
+            },
+            () => pushToast({ message: "Location permission denied. You can still submit without witness coordinates.", tone: "neutral" }),
+            { timeout: 6000 }
+          );
         },
       },
-      t("useSampleCrash")
+      t("shareLocation")
     );
 
-    const form = el(
+    const errBanner = el("div", { className: `notice notice-rust ${formError ? "" : "hidden"}`, role: "alert" }, formError);
+    const submitBtn = el("button", { type: "submit", className: "btn btn-amber", style: "width:100%;", disabled: submitting }, submitting ? t("submitting") : t("sendReport"));
+
+    const formCol = el(
       "form",
       {
-        className: "surface-panel",
-        style: "display:flex;flex-direction:column;gap:16px;",
+        className: "intake-form-col",
         onSubmit: async (evt) => {
           evt.preventDefault();
           if (submitting) return;
           formError = "";
           errBanner.classList.add("hidden");
+
+          // If voice session already created the case, update its pin if changed and open tracker
+          const existingSess = getState().sessions.caller;
+          if (existingSess && existingSess.case_id && existingSess.token && !existingSess.isTracking && voiceTurnsSent > 0) {
+            if (scenePin) {
+              try {
+                await api.caseAction(existingSess.case_id, existingSess.token, {
+                  action: "set_pin",
+                  pin: scenePin,
+                  witness_pin: witnessPin,
+                });
+              } catch {
+                // ignore if already locked
+              }
+            }
+            renderTrackerShell();
+            return;
+          }
 
           const cleanText = detailsText.trim();
           if (!scenePin && !cleanText) {
@@ -297,10 +573,18 @@ export function mountCallerView(container, routeInfo = {}) {
             return;
           }
 
-          // Preserve exact Urdu text for server parser; prepend type tag only if user typed English/other without keyword
           let finalText = cleanText || null;
           if (!finalText && incidentType) {
-            finalText = incidentType === "crash" ? "Road crash reported" : incidentType === "fire" ? "Fire reported" : incidentType === "medical" ? "Medical emergency reported" : "Incident reported";
+            finalText =
+              incidentType === "crash"
+                ? "Road crash reported"
+                : incidentType === "fire"
+                ? "Fire reported"
+                : incidentType === "medical"
+                ? "Medical emergency reported"
+                : incidentType === "rescue"
+                ? "Rescue assistance requested"
+                : "Incident reported";
           }
 
           submitting = true;
@@ -315,7 +599,7 @@ export function mountCallerView(container, routeInfo = {}) {
               text: finalText,
             });
             setSession("caller", { case_id: data.case_id, token: data.caller_token, isTracking: false });
-            pushToast({ message: `Training case ${formatHumanCaseId(data.case_id, desk)} received.`, tone: "safe" });
+            pushToast({ message: `Report received: ${formatHumanCaseId(data.case_id, desk)}` });
             renderTrackerShell();
           } catch (err) {
             formError = err.detail || err.message;
@@ -324,121 +608,123 @@ export function mountCallerView(container, routeInfo = {}) {
           } finally {
             submitting = false;
             submitBtn.disabled = false;
-            submitBtn.textContent = t("submitReport");
+            submitBtn.textContent = t("sendReport");
           }
         },
       },
-      el("div", { className: "chip chip-amber", style: "width:fit-content;" }, t("callerTrainingNote")),
-      el("h1", { className: "display-title", style: "margin:0;font-size:1.75rem;" }, t("callerTitle")),
       errBanner,
-      el("div", { className: "field" }, el("span", { className: "field-label" }, t("incidentTypeLabel")), radioGroup),
-      el(
-        "label",
-        { className: "field" },
-        el("span", { className: "field-label" }, t("deskLabel")),
-        deskSelectEl,
-        el("span", { className: "field-hint" }, t("deskAutoHint"))
-      ),
-      el("label", { className: "field" }, el("span", { className: "field-label" }, t("detailsLabel")), textInput),
-      el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;" }, submitBtn, sampleBtn)
-    );
-
-    // Map card for scene + witness pins
-    const mapBox = el("div", { className: "caller-map-box", role: "region", "aria-label": t("scenePinLabel") });
-    sceneReadoutEl = el("span", { className: "mono" }, scenePin ? formatCoord(scenePin, 5) : t("pinNotSet"));
-    witnessReadoutEl = el("span", { className: "mono" }, witnessPin ? formatCoord(witnessPin, 5) : "--");
-
-    const mapPanel = el(
-      "div",
-      { className: "surface-panel", style: "display:flex;flex-direction:column;gap:12px;" },
-      el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" },
-        el("strong", {}, t("scenePinLabel")),
-        sceneReadoutEl
-      ),
-      el("div", { className: "field-hint" }, t("scenePinHint")),
-      mapBox,
+      el("div", { className: "field" }, el("span", { className: "field-label" }, t("reportMethodLabel")), methodSeg),
+      chooseSection,
+      voiceUiMount,
       el(
         "div",
-        { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;" },
-        el(
-          "div",
-          { style: "display:flex;flex-wrap:wrap;gap:8px;" },
-          el(
-            "button",
-            {
-              type: "button",
-              className: "btn btn-compact",
-              onClick: () => {
-                pinMode = "witness";
-                pushToast({ message: "Tap the map to mark your witness position.", tone: "amber" });
-              },
-            },
-            icon("witness", { size: 15 }),
-            t("useWitnessBtn")
-          ),
-          el(
-            "button",
-            {
-              type: "button",
-              className: "btn btn-compact btn-ghost",
-              onClick: () => {
-                if (!navigator.geolocation) {
-                  pushToast({ message: "Geolocation is unavailable in this browser.", tone: "amber" });
-                  return;
-                }
-                navigator.geolocation.getCurrentPosition(
-                  (pos) => {
-                    witnessPin = [Number(pos.coords.longitude.toFixed(5)), Number(pos.coords.latitude.toFixed(5))];
-                    syncIntakeMapMarkers();
-                    syncIntakeReadouts();
-                    pushToast({ message: "Witness position set from device GPS.", tone: "safe" });
-                  },
-                  () => pushToast({ message: "Location permission denied. You can still place pins on the map.", tone: "amber" }),
-                  { timeout: 6000 }
-                );
-              },
-            },
-            t("useGpsBtn")
-          ),
-          el(
-            "button",
-            {
-              type: "button",
-              className: "btn btn-compact btn-ghost",
-              onClick: () => {
-                witnessPin = null;
-                syncIntakeMapMarkers();
-                syncIntakeReadouts();
-              },
-            },
-            t("clearWitnessBtn")
-          )
-        ),
-        el("div", { style: "font-size:12px;color:var(--ink-2);" }, `${t("witnessPinLabel")}: `, witnessReadoutEl)
-      )
+        { className: "field" },
+        el("span", { className: "field-label" }, t("deskLabel")),
+        deskSeg,
+        el("span", { className: "field-hint" }, t("deskAutoHint"))
+      ),
+      el("div", { className: "witness-row" }, witnessLabelEl, shareWitnessBtn),
+      submitBtn,
+      el("p", { className: "emergency-quiet-line" }, `${t("emergencyPrefix")} `, el("a", { href: "tel:1122", className: "underlined-action" }, t("call1122")))
     );
 
-    const main = el("main", { className: "page-shell", id: "main-content", tabindex: "-1" }, el("div", { className: "caller-grid" }, form, mapPanel));
-    container.append(renderSharedHeader("caller", () => renderCurrent()), main, renderSharedFooter());
+    // Sync initial tab visibility
+    setMethod(reportMethod);
 
-    initLeafletMap(mapBox, { interactive: true });
-    syncIntakeMapMarkers();
-  }
-
-  function renderTrackerShell() {
-    clearNode(container);
-    const mapBox = el("div", { className: "caller-map-box", style: "height:320px;" });
-    trackerMountEl = el("div", { style: "display:flex;flex-direction:column;gap:16px;" });
+    const pageHead = el(
+      "div",
+      {},
+      el("h1", { className: "page-title" }, t("callerTitle")),
+      el("p", { className: "page-subtitle" }, t("callerSubtitle"))
+    );
 
     const main = el(
       "main",
-      { className: "page-shell page-shell-narrow", id: "main-content", tabindex: "-1", style: "display:flex;flex-direction:column;gap:16px;" },
-      trackerMountEl,
-      el("div", { className: "surface-panel" }, mapBox)
+      { className: "page-container", id: "main-content", tabindex: "-1" },
+      pageHead,
+      el("div", { className: "intake-grid" }, leftCol, formCol)
     );
-    container.append(renderSharedHeader("caller", () => renderCurrent()), main, renderSharedFooter());
 
-    initLeafletMap(mapBox, { interactive: false });
+    container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
+
+    brandMapHandle = initBrandLeafletMap(mapBox, {
+      center: scenePin ? [scenePin[1], scenePin[0]] : [33.662, 73.092],
+      zoom: 13.5,
+      zoomControl: true,
+      scaleControl: true,
+      attributionControl: true,
+      interactive: true,
+    });
+    brandMapHandle.map.on("click", (evt) => {
+      const pt = [Number(evt.latlng.lng.toFixed(5)), Number(evt.latlng.lat.toFixed(5))];
+      scenePin = pt;
+      if (!manualDeskOverride) {
+        updateDeskUi(suggestDeskFromPin(pt));
+      } else {
+        syncIntakeReadouts();
+      }
+      syncIntakeMapMarkers();
+    });
+    syncIntakeMapMarkers();
+    syncIntakeReadouts();
+  }
+
+  function renderTrackerShell() {
+    teardownShellAndMap();
+    clearNode(container);
+
+    shellHandle = renderShell({
+      activeTab: "civilian",
+      breadcrumb: t("bcCivilianTrack"),
+      onLangChange: () => renderCurrent(),
+      onMotionChange: () => renderCurrent(),
+    });
+
+    mapCityEl = el("span", { className: "map-panel-city" }, desk.toUpperCase());
+    const mapBox = el("div", { className: "intake-map-canvas" });
+    legendCoordEl = el("span", { className: "mono", style: "font-size:0.75rem;color:var(--ink-2);" }, "--");
+
+    const mapPanel = el(
+      "div",
+      { className: "map-panel" },
+      el("div", { className: "map-panel-header" }, el("span", { className: "map-panel-title" }, t("incidentMapTitle")), mapCityEl),
+      mapBox,
+      el(
+        "div",
+        { className: "map-panel-legend" },
+        el("span", { className: "legend-swatch-inline" }, el("span", { className: "legend-box legend-box-rust" }), t("legendScene")),
+        legendCoordEl
+      )
+    );
+
+    trackerMountEl = el("div", { className: "intake-form-col" });
+
+    const pageHead = el(
+      "div",
+      {},
+      el("h1", { className: "page-title" }, t("trackerTitle")),
+      el("p", { className: "page-subtitle" }, t("trainingDisclaimer"))
+    );
+
+    const main = el(
+      "main",
+      { className: "page-container", id: "main-content", tabindex: "-1" },
+      pageHead,
+      el("div", { className: "intake-grid" }, mapPanel, trackerMountEl)
+    );
+
+    container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
+
+    brandMapHandle = initBrandLeafletMap(mapBox, {
+      center: [33.66444, 73.08694],
+      zoom: 13.5,
+      zoomControl: true,
+      scaleControl: true,
+      attributionControl: true,
+      interactive: true,
+    });
+    routeGroup = window.L.layerGroup().addTo(brandMapHandle.map);
+
     pollTracker();
     cleanupPoll();
     pollTimer = setInterval(pollTracker, 1500);
@@ -457,46 +743,50 @@ export function mountCallerView(container, routeInfo = {}) {
       if (destroyed || err?.code === "ABORTED") return;
       if (err?.status === 401 || err?.status === 403) {
         cleanupPoll();
-        clearNode(trackerMountEl);
-        trackerMountEl.appendChild(
-          el(
-            "div",
-            { className: "notice notice-rust", role: "alert" },
-            el("span", {}, err.detail || "Tracking link expired or invalid."),
+        if (trackerMountEl) {
+          clearNode(trackerMountEl);
+          trackerMountEl.appendChild(
             el(
-              "button",
-              {
-                type: "button",
-                className: "btn btn-compact",
-                onClick: () => {
-                  setSession("caller", null);
-                  renderIntake();
+              "div",
+              { className: "notice notice-rust", role: "alert" },
+              el("span", {}, err.detail || "Tracking link expired or invalid."),
+              el(
+                "button",
+                {
+                  type: "button",
+                  className: "btn btn-compact",
+                  onClick: () => {
+                    setSession("caller", null);
+                    renderIntake();
+                  },
                 },
-              },
-              t("startNewReport")
+                t("startNewReport")
+              )
             )
-          )
-        );
+          );
+        }
       }
     }
   }
 
   function updateTrackerMap(cv) {
-    if (!map || !window.L || !cv) return;
-    if (routeGroup) routeGroup.clearLayers();
-    const pts = [];
+    if (!brandMapHandle || !window.L || !cv || !routeGroup) return;
+    routeGroup.clearLayers();
+    if (mapCityEl) mapCityEl.textContent = (cv.desk || "rawalpindi").toUpperCase();
+    if (legendCoordEl) legendCoordEl.textContent = cv.pin ? formatCoord(cv.pin, 5) : "--";
 
+    const pts = [];
     if (Array.isArray(cv.pin)) {
-      window.L.marker([cv.pin[1], cv.pin[0]], { icon: makeSimplePinIcon("#B53827", "#F5F2EA") }).addTo(routeGroup);
+      window.L.marker([cv.pin[1], cv.pin[0]], { icon: makeBrandPinIcon("scene") }).addTo(routeGroup);
       pts.push([cv.pin[1], cv.pin[0]]);
     }
     if (Array.isArray(cv.witness_pin)) {
-      window.L.marker([cv.witness_pin[1], cv.witness_pin[0]], { icon: makeSimplePinIcon("#ECE8DD", "#11221B") }).addTo(routeGroup);
+      window.L.marker([cv.witness_pin[1], cv.witness_pin[0]], { icon: makeBrandPinIcon("witness") }).addTo(routeGroup);
       pts.push([cv.witness_pin[1], cv.witness_pin[0]]);
     }
     for (const a of cv.assignments || []) {
       if (Array.isArray(a.start)) {
-        window.L.marker([a.start[1], a.start[0]], { icon: makeSimplePinIcon("#1C6B4B", "#F4F1E8") }).addTo(routeGroup);
+        window.L.circleMarker([a.start[1], a.start[0]], { radius: 6, color: "#163632", fillColor: "#215E46", fillOpacity: 0.95 }).addTo(routeGroup);
         pts.push([a.start[1], a.start[0]]);
       }
       const rawCoords = a.route?.coordinates || (a.start && a.pin ? [a.start, a.pin] : null);
@@ -504,15 +794,12 @@ export function mountCallerView(container, routeInfo = {}) {
         const lineCoords = rawCoords.length <= 2 ? buildSimulatedRoute(rawCoords[0], rawCoords[rawCoords.length - 1], 24) : rawCoords;
         window.L.polyline(
           lineCoords.map(([lng, lat]) => [lat, lng]),
-          { color: "#1C6B4B", weight: 4, dashArray: a.source === "fixture" || rawCoords.length <= 2 ? "6 4" : undefined }
+          { color: "#215E46", weight: 3.5, dashArray: a.source === "fixture" || rawCoords.length <= 2 ? "6 4" : undefined }
         ).addTo(routeGroup);
       }
     }
-    if (pts.length >= 2) {
-      map.fitBounds(pts, { padding: [44, 44], maxZoom: 15 });
-    } else if (pts.length === 1) {
-      map.setView(pts[0], 14);
-    }
+    if (pts.length >= 2) brandMapHandle.map.fitBounds(pts, { padding: [44, 44], maxZoom: 15 });
+    else if (pts.length === 1) brandMapHandle.map.setView(pts[0], 14);
   }
 
   function renderTrackerSection() {
@@ -522,26 +809,19 @@ export function mountCallerView(container, routeInfo = {}) {
     const cv = activeCaseView;
 
     if (!cv) {
-      trackerMountEl.appendChild(el("div", { className: "surface-panel" }, "Loading case status..."));
+      trackerMountEl.appendChild(el("div", { className: "field-hint" }, "Loading case status..."));
       return;
     }
 
     const humanId = formatHumanCaseId(cv.case_id, cv.desk);
     const stepIdx = TIMELINE_STEPS.indexOf(cv.status);
 
-    const card = el(
-      "div",
-      { className: "surface-panel", style: "display:flex;flex-direction:column;gap:14px;" },
+    trackerMountEl.append(
       el(
         "div",
         { style: "display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;" },
-        el(
-          "div",
-          {},
-          el("span", { className: "chip chip-amber" }, "TRAINING CASE"),
-          el("h1", { className: "display-title", style: "margin:6px 0 0;font-size:1.7rem;" }, `${t("caseNumber")} `, bdiMono(humanId))
-        ),
-        el("span", { className: `chip ${cv.status === "en_route" || cv.status === "arrived" || cv.status === "assigned" ? "chip-safe" : "chip-amber"}` }, tStatus(cv.status))
+        el("h2", { className: "section-heading" }, `${t("caseNumber")} `, bdiMono(humanId)),
+        el("span", { className: `status-chip ${cv.status === "en_route" || cv.status === "arrived" ? "" : "status-chip-amber"}` }, tStatus(cv.status))
       ),
       cv.status === "en_route" ? el("div", { className: "notice notice-safe", role: "status" }, el("strong", {}, t("helpOnTheWay"))) : null,
       cv.reconnect_requested
@@ -553,7 +833,7 @@ export function mountCallerView(container, routeInfo = {}) {
               "button",
               {
                 type: "button",
-                className: "btn btn-compact btn-primary",
+                className: "btn btn-compact btn-amber",
                 onClick: () => voiceClient.connect({ caseId: sess.case_id, token: sess.token }),
               },
               t("voiceRejoin")
@@ -562,142 +842,133 @@ export function mountCallerView(container, routeInfo = {}) {
         : null,
       el(
         "div",
-        { className: "status-steps", role: "list", "aria-label": "Case progress" },
+        { className: "tracker-steps", role: "list", "aria-label": "Case progress" },
         ...TIMELINE_STEPS.map((stKey, idx) => {
-          const cls = idx < stepIdx ? "status-step is-done" : idx === stepIdx ? "status-step is-current" : "status-step";
+          const cls = idx < stepIdx ? "tracker-step is-done" : idx === stepIdx ? "tracker-step is-current" : "tracker-step";
           return el("div", { className: cls, role: "listitem" }, tStatus(stKey));
         })
       ),
       el(
         "div",
-        { style: "display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--ink-2);" },
-        el("span", {}, "Desk: ", el("strong", {}, cv.desk), " | Pin: ", bdiMono(formatCoord(cv.pin, 5))),
+        { style: "display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:0.8125rem;color:var(--ink-2);" },
+        el("span", {}, `Desk: ${cv.desk} | Pin: `, bdiMono(formatCoord(cv.pin, 5))),
         el("span", {}, "Updated: ", bdiMono(formatTimestamp(cv.updated_at)))
       )
     );
 
-    // Assigned units list
-    const unitsBox = el("div", { className: "surface-sub", style: "display:flex;flex-direction:column;gap:8px;" }, el("strong", {}, t("assignedUnits")));
+    // Assigned units
+    const unitsBox = el("div", { className: "field" }, el("span", { className: "field-label" }, t("assignedUnits")));
     if (!cv.assignments || !cv.assignments.length) {
-      unitsBox.appendChild(el("div", { style: "font-size:13px;color:var(--ink-2);" }, t("noUnitsYet")));
+      unitsBox.appendChild(el("div", { className: "field-hint" }, t("noUnitsYet")));
     } else {
       for (const a of cv.assignments) {
         unitsBox.appendChild(
           el(
             "div",
-            { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;background:var(--bg-elevated);border:1px solid var(--line-subtle);" },
-            el("div", {}, el("strong", {}, bdiMono(a.unit_id), ` (${a.capability})`), el("div", { style: "font-size:12px;color:var(--ink-2);" }, `${formatEta(a.eta_seconds) || t("etaUnavailable")} | ${a.source === "fixture" ? t("routeSimulatedLabel") : a.source}`)),
-            el("span", { className: a.status === "declined" ? "chip chip-rust" : "chip chip-safe" }, tStatus(a.status))
+            { style: "display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--bg-field);border:1px solid var(--line);" },
+            el(
+              "div",
+              {},
+              el("strong", {}, bdiMono(a.unit_id), ` (${a.capability})`),
+              el("div", { className: "field-hint" }, `${formatEta(a.eta_seconds) || t("etaUnavailable")} · ${a.source === "fixture" ? t("routeSimulatedLabel") : a.source}`)
+            ),
+            el("span", { className: a.status === "declined" ? "status-chip status-chip-rust" : "status-chip" }, tStatus(a.status))
           )
         );
       }
     }
-    card.appendChild(unitsBox);
+    trackerMountEl.appendChild(unitsBox);
 
-    // Simulated WhatsApp preview (caller only, never on tracking link)
+    // Simulated WhatsApp preview (caller only)
     if (cv.whatsapp_preview) {
       const wa = cv.whatsapp_preview;
       const fullLink = `${window.location.origin}${wa.tracking_path}`;
-      card.appendChild(
+      trackerMountEl.appendChild(
         el(
           "div",
-          { className: "wa-preview" },
+          { className: "wa-panel" },
           el(
             "div",
-            { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" },
-            el("strong", {}, t("whatsappTitle")),
-            el("span", { className: "chip chip-safe mono" }, bdiMono(wa.receipt_id))
+            { className: "wa-panel-head" },
+            el("span", {}, t("whatsappTitle")),
+            el("span", { className: "mono", style: "font-size:0.75rem;" }, bdiMono(wa.receipt_id))
           ),
-          el("div", { style: "font-size:14px;" }, wa.text),
-          el("div", { style: "font-size:12px;color:var(--ink-2);" }, t("whatsappDisclaimer")),
           el(
             "div",
-            { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;" },
-            el("a", { href: wa.tracking_path, target: "_blank", rel: "noopener", className: "btn btn-compact btn-safe" }, t("whatsappOpenLink")),
+            { className: "wa-panel-body" },
+            el("div", { style: "font-size:0.9rem;" }, wa.text),
+            el("div", { className: "field-hint" }, t("whatsappDisclaimer")),
             el(
-              "button",
-              {
-                type: "button",
-                className: "btn btn-compact",
-                onClick: async () => {
-                  try {
-                    await navigator.clipboard.writeText(fullLink);
-                    pushToast({ message: t("whatsappCopied"), tone: "safe" });
-                  } catch {
-                    pushToast({ message: fullLink, tone: "neutral" });
-                  }
+              "div",
+              { style: "display:flex;flex-wrap:wrap;gap:12px;align-items:center;" },
+              el("a", { href: wa.tracking_path, target: "_blank", rel: "noopener", className: "btn btn-compact btn-amber" }, t("whatsappOpenLink")),
+              el(
+                "button",
+                {
+                  type: "button",
+                  className: "underlined-action",
+                  onClick: async () => {
+                    try {
+                      await navigator.clipboard.writeText(fullLink);
+                      pushToast({ message: t("whatsappCopied") });
+                    } catch {
+                      pushToast({ message: fullLink });
+                    }
+                  },
                 },
-              },
-              t("whatsappCopyLink")
+                t("whatsappCopyLink")
+              )
             )
           )
         )
       );
     }
 
-    // Caller push-to-talk voice panel (only for primary caller, not tracking-only links per contract)
+    // Two-way voice control for primary caller (not tracking links)
     if (!sess?.isTracking) {
       const pttBtn = el(
         "button",
         {
           type: "button",
-          className: voiceListening ? "btn btn-danger" : "btn btn-primary",
+          className: voiceListening ? "btn btn-rust" : "btn btn-green",
           disabled: !voiceConnected,
-          onPointerdown: async (e) => {
+          onPointerdown: (e) => {
             e.preventDefault();
-            if (!voiceConnected) return;
-            try {
-              await capture.start((buf) => voiceClient.sendPcm(buf));
-              voiceClient.sendTurnStart();
-              voiceListening = true;
-              pttBtn.textContent = t("voiceListening");
-            } catch {
-              pushToast({ message: t("voiceErrDenied"), tone: "rust" });
-            }
+            startCallerPtt(null);
           },
-          onPointerup: () => {
-            if (!voiceListening) return;
-            capture.stop();
-            voiceClient.sendTurnEnd();
-            voiceListening = false;
-            pttBtn.textContent = t("voiceHold");
-          },
+          onPointerup: () => stopCallerPtt(),
         },
-        icon("mic", { size: 16 }),
-        t("voiceHold")
+        voiceListening ? t("voiceListening") : t("voiceHold")
       );
-
-      card.appendChild(
+      trackerMountEl.appendChild(
         el(
           "div",
-          { className: "surface-sub", style: "display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;" },
-          el("strong", {}, t("voiceCallerTitle")),
-          el(
-            "div",
-            { style: "display:flex;gap:8px;flex-wrap:wrap;" },
+          { className: "voice-inline-box" },
+          el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" },
+            el("strong", { style: "font-size:0.875rem;" }, t("voiceCallerTitle")),
             !voiceConnected
               ? el("button", { type: "button", className: "btn btn-compact", onClick: () => voiceClient.connect({ caseId: sess.case_id, token: sess.token }) }, t("voiceJoin"))
-              : el("button", { type: "button", className: "btn btn-compact btn-ghost", onClick: () => voiceClient.disconnect() }, t("voiceLeave")),
-            pttBtn
-          )
+              : el("button", { type: "button", className: "underlined-action", onClick: () => voiceClient.disconnect() }, t("voiceLeave"))
+          ),
+          pttBtn
         )
       );
     }
 
-    // Footer actions
-    card.appendChild(
+    trackerMountEl.append(
       el(
         "div",
-        { style: "display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;" },
-        el("button", { type: "button", className: "btn btn-compact", onClick: pollTracker }, icon("refresh", { size: 14 }), t("refreshStatus")),
+        { style: "display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--line-soft);" },
+        el("button", { type: "button", className: "underlined-action", onClick: pollTracker }, t("refreshStatus")),
         el(
           "button",
           {
             type: "button",
-            className: "btn btn-compact btn-ghost",
+            className: "underlined-action",
             onClick: () => {
               setSession("caller", null);
               activeCaseView = null;
+              reportMethod = "choose";
               incidentType = "crash";
               desk = "rawalpindi";
               manualDeskOverride = false;
@@ -705,6 +976,8 @@ export function mountCallerView(container, routeInfo = {}) {
               scenePin = null;
               witnessPin = null;
               formError = "";
+              voiceTurnsSent = 0;
+              voiceStatusMsg = "";
               if (window.location.search) {
                 window.history.replaceState(null, "", `${window.location.pathname}#caller`);
               }
@@ -713,15 +986,14 @@ export function mountCallerView(container, routeInfo = {}) {
           },
           t("startNewReport")
         )
-      )
+      ),
+      el("p", { className: "emergency-quiet-line" }, `${t("emergencyPrefix")} `, el("a", { href: "tel:1122", className: "underlined-action" }, t("call1122")))
     );
-
-    trackerMountEl.appendChild(card);
   }
 
   function renderCurrent() {
     const sess = getState().sessions.caller;
-    if (sess && sess.case_id && sess.token) {
+    if (sess && sess.case_id && sess.token && (sess.isTracking || voiceTurnsSent === 0 || activeCaseView)) {
       renderTrackerShell();
     } else {
       renderIntake();
@@ -734,10 +1006,11 @@ export function mountCallerView(container, routeInfo = {}) {
     destroy() {
       destroyed = true;
       cleanupPoll();
-      cleanupMap();
+      stopVoiceTimer();
       capture.stop();
       playback.destroy();
       voiceClient.disconnect();
+      teardownShellAndMap();
     },
   };
 }
