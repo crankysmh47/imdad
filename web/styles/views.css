@@ -310,16 +310,26 @@ html[dir="rtl"] .landing-block-title {
   font-weight: 600;
   font-size: 0.78rem;
   text-align: start;
-  padding: 8px 8px;
+  padding: 8px 6px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 
 .reports-table tbody td {
-  padding: 9px 8px;
+  padding: 9px 6px;
   border-bottom: 1px solid var(--line-soft);
   vertical-align: middle;
   white-space: nowrap;
+}
+
+.reports-table thead th:first-child,
+.reports-table tbody td:first-child {
+  padding-inline-start: 10px;
+}
+
+.reports-table thead th:last-child,
+.reports-table tbody td:last-child {
+  padding-inline-end: 12px;
 }
 
 .reports-table tbody tr {

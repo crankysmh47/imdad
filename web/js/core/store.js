@@ -161,7 +161,7 @@ export function patchLocating(patch) {
 }
 
 export function getSavedPaneWidths() {
-  return safeJsonGet(STORAGE_KEYS.paneWidths, { left: 412, right: 372 });
+  return safeJsonGet(STORAGE_KEYS.paneWidths, { left: 432, right: 372 });
 }
 
 export function savePaneWidths(widths) {

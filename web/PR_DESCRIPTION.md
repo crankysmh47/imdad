@@ -1,40 +1,34 @@
-# PR: Nida-Grid Multi-Role Frontend & Dark Ops 3D Dispatcher Workbench (`track/frontend`)
+# PR: Nida-Grid Multi-Role Frontend & Restored Editorial Design (`track/frontend`)
 
 ## Summary
 
-Implements the complete, contract-compliant Nida-Grid frontend under `web/` on branch `track/frontend` with zero changes to `backend/`, `contracts/v1.md`, `mock/`, `checks/`, or `run.py`, and zero build step required (`python run.py` and `python run.py --live` serve `web/` directly via ES modules).
+Implements the complete, contract-compliant Nida-Grid frontend under `web/` on branch `track/frontend` in the exact original visual design (`#F4F3EA` warm off-white, `#163632` deep green bars, `#E9B748` soft amber actions, `#9E3E26` incident marker, `Barlow Condensed` sentence-case headings, `Barlow` UI body, `Courier Prime` mono, `Noto Nastaliq Urdu` RTL) with zero edits to `backend/`, `contracts/v1.md`, `mock/`, `checks/`, or `run.py`, and zero build step (`python run.py` and `python run.py --live` both serve `web/` directly).
 
 ### Key Highlights
-- **Design System & Local Vendoring**: Warm off-white / deep green / amber / rust-red light theme for Caller, Crew, Landing, and Legal views; 5-step deep-green Dark Ops theme for the Dispatcher workbench. Hairline borders, sharp corners, original inline SVG pictograms (`web/js/core/icons.js`), and locally vendored Leaflet 1.9.4, MapLibre GL JS 4.7.1, Barlow Condensed, IBM Plex Sans, IBM Plex Mono, and Noto Nastaliq Urdu under `web/vendor/` with licenses.
-- **Caller Intake & Live Tracker (`#caller`, `/?track=...&case=...#caller`)**: Accessible incident-type radiogroup tiles, desk auto-suggestion from scene pin with manual override, Leaflet 2D map for scene & witness pins, Urdu RTL support, persistent tappable 1122 emergency callout, 5-stage live progress tracker, caller push-to-talk over `/api/v1/voice`, and clearly labeled simulated WhatsApp preview.
-- **Dispatcher Dark Ops Workbench (`#dispatcher`)**:
-  - Slim top bar with desk switcher (`Rawalpindi` / `Islamabad`), mono clock, connection & latency pill, Urdu/English toggle, persisted Reduce Motion toggle, 60-second Faizabad demo button, Command Palette (`Ctrl/Cmd+K`), and Shortcut Sheet (`?`).
-  - **Themed Voice Strip**: State machine (`idle` / `listening` / `processing` / `speaking` / `error`), crafted DPR Canvas 2D hairline waveform (zero per-frame allocations), concentric hairline mic rings, 16 kHz mono signed 16-bit LE PCM AudioWorklet capture + gapless playback over `/api/v1/voice`, and Urdu Nastaliq RTL transcript with amber-underlined location phrases linked to the map.
-  - **Lazy-Loaded 3D Twin Cities Map**: MapLibre GL JS with local OpenFreeMap-derived dark ops style JSON (`web/data/map-style-ops.json`), 3D extruded buildings, AWS Open Data / Mapzen Terrarium DEM + hillshade (graceful flat fallback), coordinate edge rulers, registration corners, custom control cluster, route & animated unit movement, and automatic 2D Leaflet fallback when WebGL is missing, context is lost, or tiles fail.
-  - **Choreographed Locating Sequence**: Single-rAF skippable 3.6s locating sequence backed by API coordinates and an OSM-verified local Twin Cities gazetteer (`web/data/gazetteer.json`, labeled "Training gazetteer"), with reduced-motion crossfade and Replay action.
-  - **Incident Analysis & Dispatch Panel**: Linked evidence quotes, hazards, derived/API resources, ranked units (`RWP-A3`/`ISB-A3` clearly shown as busy/non-assignable in fixture mode), one primary amber Dispatch CTA (`A`), manual override/close/refer/reopen with required reasons, inline 409/conflict recovery, and undo toast.
-- **Crew Mobile View (`#crew`)**: Crew unit sign-in, busy-unit notice, assignment card with Leaflet route map and reported hazards, full status progression (`acknowledge -> depart -> arrive -> clear` + `decline`).
-- **Credits, Legal & Automated Tests**: `#credits`, `#privacy`, `#terms`, `web/ATTRIBUTIONS.md`, `web/CONTRACT_NOTES.md`, and `web/tests/run_tests.mjs` (6/6 passing with zero external dependencies).
+- **Global Shell & Original Design Tokens (`web/styles/tokens.css`, `web/js/views/shell.js`)**: Deep-green topbar (`#163632`, `2px solid #E9B748` bottom edge) with original square cross/node emblem, `NIDA GRID` wordmark, `Civilian` / `Rescue Team` tabs, and outlined `TRAINING DEMO` badge; breadcrumb + `HH:MM PKT` mono clock + quiet language toggle (`اردو` / `EN`) subbar; shared footer with `Privacy`, `Demo terms`, `Credits`, `Reduce motion` toggle, and training-demo disclaimer.
+- **Landing (`#`)**: Split showcase with stacked `Rescue Team` (`#21463E`) and `Civilian` (`#163631`) blocks, muted Twin Cities map, and soft-amber `Run the 60-second demo` button.
+- **Civilian Portal & Live Tracker (`#caller`, `/?track=...&case=...#caller`)**: Two-column layout (`Incident map` with deep-green header, muted vector/fallback tiles, `500 m` scale bar, legend strip, helper text, and Faizabad scenario disclosure on the left; `2px`-ruled column on the right with `Choose incident | Voice message | Talk to rescue` mode bar, 5 custom-ring radio chips, details textarea, `Rawalpindi | Islamabad` auto-suggested desk selector, `Share my location` witness link, soft-amber `Send report`, and quiet `Call 1122` link). Post-submit live tracker includes 5-stage timeline, assigned units, clearly labeled `WhatsApp preview · Simulated`, and live two-way voice PTT.
+- **Rescue Team: Dispatcher & Crew (`#dispatcher`, `#crew`)**: Switched via in-page `Dispatcher | Crew` segmented control. Light-theme Dispatcher desk includes compact sentence-case `Rawalpindi dispatch desk` heading, deep-green `/api/v1/voice` waveform & Urdu RTL transcript strip with amber-underlined location phrases, resizable 3-pane workspace with original `Incoming reports` queue table, lazy-loaded 3D MapLibre `Incident map` matching the cream/sage/blue-grey/tan 2D map palette (plus Terrarium DEM relief & automatic 2D Leaflet fallback), skippable 3.6s locating choreography backed by API data + OSM-verified `web/data/gazetteer.json`, and thick-ruled `Incident analysis` & dispatch panel.
+- **Credits, Legal & Tests**: `#credits`, `#privacy`, `#terms`, `web/DESIGN_RESTORE.md`, `web/CONTRACT_NOTES.md`, `web/ATTRIBUTIONS.md`, and `web/tests/run_tests.mjs` (6/6 passing).
 
 ## Verification Performed
-- `python checks/smoke.py`: **PASSED** (before and after all changes).
-- `node --test web/tests/run_tests.mjs`: **6/6 PASSED** (PCM resampler/encoder, gazetteer matcher, locating timeline + reduced motion, API client retry/401/409, utils).
-- Static audit: zero hardcoded `127.0.0.1` / `localhost` / `:8000` origins, zero `innerHTML` usage with user/server text, zero em dashes in UI copy.
-- Live browser verification at `http://127.0.0.1:8000`: verified Landing, Caller intake/tracker + form reset, Dispatcher 3D MapLibre + OpenFreeMap + Terrarium DEM + 60s Faizabad crash-to-fire demo + dispatch + Urdu RTL + 390px/360px mobile tabs with zero horizontal overflow, Crew acknowledge/depart/arrive, Credits, and 5x mount/unmount stability with **0 console errors**.
+- `.\.venv\Scripts\python checks/smoke.py`: **PASSED** (all 7 contract checks green).
+- `node --test web/tests/run_tests.mjs`: **6/6 PASSED**.
+- Static audit: 0 hardcoded origins (`127.0.0.1` / `localhost` / `:8000`), 0 `innerHTML` uses with untrusted data, 0 uppercase headings, 0 dark theme leftovers, 0 red emergency banners.
+- Live browser verification at `http://127.0.0.1:8000`: verified Landing (`1536x864`), Civilian intake + Voice message/Talk to rescue tabs + tracker (`1536x864` & `390x844`), Dispatcher 60s Faizabad demo + 3D MapLibre + `Incoming reports` table + `Incident analysis` + Urdu RTL (`1536x864` & `390x844`), Crew `Acknowledge` -> `Depart` (`390x844`), `#privacy`/`#terms`/`#credits`, rapid route transitions, and zero horizontal overflow with **0 console errors**.
 
 ## Commands to Push & Open PR
 
 ```powershell
 git status
 git push -u origin track/frontend
-gh pr create --base main --head track/frontend --title "Frontend: Nida-Grid multi-role app and 3D dark ops dispatcher workbench" --body-file web/PR_DESCRIPTION.md
+gh pr create --base main --head track/frontend --title "Frontend: Restore original Nida-Grid visual design with full dispatcher, voice, 3D map, crew, and caller features" --body-file web/PR_DESCRIPTION.md
 ```
 
 ## Live-Backend Re-Test Checklist (`python run.py --live`)
 - [ ] Start `.\.venv\Scripts\python run.py --live` and confirm `GET /api/v1/health` reports `mode: "live", ready: true`.
-- [ ] Run `.\.venv\Scripts\python checks/smoke.py --base http://127.0.0.1:8000` with live demo credentials.
-- [ ] Verify real microphone Urdu speech from Caller tab streams to Dispatcher tab, producing live ASR partials, finals, quote-validated assessment, and locating sequence lock.
-- [ ] Verify real OSRM road route geometry and driving ETAs render on Dispatcher 3D map, Crew map, and Caller tracker without "Simulated route" label.
-- [ ] Verify fixture-only busy roster list and "Demo caller phrase" button stay hidden in `mode === "live"`.
-- [ ] Verify cross-desk isolation (Rawalpindi vs Islamabad), 409 conflict on competing reservation, crew decline, close/reopen, and scoped tracking link privacy.
-- [ ] Run Chrome DevTools Lighthouse Accessibility audit (`>= 90`) on `#caller`, `#dispatcher`, and `#crew`, and verify >=30–60fps during locating animation on presentation hardware.
+- [ ] Run `.\.venv\Scripts\python checks/smoke.py --base http://127.0.0.1:8000` with live credentials.
+- [ ] Speak Urdu from `#caller` (`Talk to rescue` or `Voice message`) and confirm live ASR partials, final turn, quote-validated assessment, and locating lock on `#dispatcher`.
+- [ ] Confirm OSRM road route geometry & driving ETAs render on Dispatcher 3D map, Crew map, and Caller tracker without `"Simulated route"` labels.
+- [ ] Confirm fixture-only controls (`Demo caller phrase`, fixture busy roster) stay hidden in `mode === "live"`.
+- [ ] Run Chrome DevTools Lighthouse Accessibility audit (`>= 90`) and verify 60fps locating animation on presentation hardware.

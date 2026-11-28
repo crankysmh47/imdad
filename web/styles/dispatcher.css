@@ -307,7 +307,7 @@
 }
 
 .disp-pane-left {
-  width: var(--pane-left, 412px);
+  width: var(--pane-left, 432px);
   flex: 0 0 auto;
   border-inline-end: 1px solid var(--line);
 }
