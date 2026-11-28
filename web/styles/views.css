@@ -623,7 +623,12 @@ html[lang="ur"] :is(.queue-case-id, .mono) { font-family: var(--font-mono); }
   padding: 14px;
   background: var(--bg-field);
 }
-.urdu-intake-layout .caller-intake-actions { display: grid; grid-template-columns: 1fr 1fr; }
+.urdu-intake-layout .caller-intake-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.urdu-intake-layout .caller-intake-actions .btn { min-inline-size: 0; white-space: normal; }
+.urdu-intake-layout .caller-intake-actions .btn svg { flex-shrink: 0; }
+html[dir="rtl"] .caller-map-actions { inset-inline-end: auto; inset-inline-start: 8px; }
+.scene-photo-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scene-photo-picker:focus-within > .btn { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .urdu-intake-layout .caller-call { grid-column: 1 / -1; inline-size: 100%; }
 .urdu-intake-layout .caller-record { inline-size: 100%; }
 .urdu-intake-layout .caller-photo-field { align-self: stretch; }
