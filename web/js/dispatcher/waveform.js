@@ -1,8 +1,8 @@
 /**
- * Crafted Canvas 2D hairline waveform renderer for the Nida-Grid voice strip.
- * Zero per-frame allocations, devicePixelRatio crisp hairlines, mirrored around
- * center axis with edge ruler ticks, attack/release smoothing, leftward scroll
- * while listening, and static stepped meter in reduced-motion mode.
+ * Crafted Canvas 2D hairline waveform renderer for the Nida-Grid deep-green voice strip.
+ * Zero per-frame allocations, DPR crisp hairlines, cream bars at rest (#F4F3EA),
+ * soft amber (#E9B748) while listening and sweep while processing, static stepped meter
+ * in reduced-motion mode.
  */
 
 const MAX_BARS = 256;
@@ -19,7 +19,7 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
   let running = false;
   let barCount = 64;
   let cssW = 300;
-  let cssH = 56;
+  let cssH = 54;
   let dpr = 1;
   let scrollAccum = 0;
   let lastTs = 0;
@@ -29,11 +29,11 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
   function resize() {
     const rect = canvas.getBoundingClientRect();
     cssW = Math.max(120, Math.floor(rect.width || 300));
-    cssH = Math.max(36, Math.floor(rect.height || 56));
+    cssH = Math.max(36, Math.floor(rect.height || 54));
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(cssW * dpr);
     canvas.height = Math.floor(cssH * dpr);
-    const pitch = 4; // 4px CSS pitch
+    const pitch = 4;
     barCount = Math.max(24, Math.min(MAX_BARS, Math.floor((cssW - 16) / pitch)));
     if (getReducedMotion()) {
       drawFrame(performance.now());
@@ -72,18 +72,17 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
     const maxHalfH = Math.max(8, cssH * 0.42);
 
     // Subtle edge tick marks matching map rulers
-    ctx.fillStyle = "rgba(236, 232, 221, 0.22)";
+    ctx.fillStyle = "rgba(244, 243, 234, 0.25)";
     ctx.fillRect(0, 2, 4, 1);
     ctx.fillRect(0, cssH - 3, 4, 1);
     ctx.fillRect(cssW - 4, 2, 4, 1);
     ctx.fillRect(cssW - 4, cssH - 3, 4, 1);
 
     // Center hairline
-    ctx.fillStyle = "rgba(236, 232, 221, 0.14)";
+    ctx.fillStyle = "rgba(244, 243, 234, 0.16)";
     ctx.fillRect(padX, midY - 0.5, drawW, 1);
 
     if (reduced) {
-      // Static stepped level meter (no animation loops, no scrolling)
       const amp = state === "listening" || state === "speaking" ? Math.max(0.2, readAudioAmplitude()) : state === "processing" ? 0.55 : 0.08;
       const steps = 16;
       const activeSteps = Math.max(1, Math.round(amp * steps));
@@ -96,20 +95,19 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
         ctx.fillStyle =
           state === "listening"
             ? filled
-              ? "#E5A024"
-              : "rgba(229, 160, 36, 0.2)"
+              ? "#E9B748"
+              : "rgba(233, 183, 72, 0.25)"
             : state === "error"
-            ? "rgba(212, 75, 55, 0.5)"
+            ? "rgba(240, 155, 134, 0.6)"
             : filled
-            ? "#ECE8DD"
-            : "rgba(236, 232, 221, 0.16)";
+            ? "#F4F3EA"
+            : "rgba(244, 243, 234, 0.2)";
         ctx.fillRect(x, midY - h / 2, w, h);
       }
       return;
     }
 
     if (state === "listening") {
-      // Real microphone amplitude scrolling leftward over time
       scrollAccum += dt * 28;
       const amp = Math.max(0.06, readAudioAmplitude());
       if (scrollAccum >= 1) {
@@ -119,7 +117,6 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
           for (let i = 0; i < barCount - 1; i++) {
             targets[i] = targets[i + 1];
           }
-          // Slight natural variation around real RMS level
           const jitter = 0.85 + 0.3 * Math.sin(phase * 17 + s);
           targets[barCount - 1] = Math.min(1, amp * jitter);
         }
@@ -144,7 +141,6 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
         targets[i] = i % 3 === 0 ? 0.12 : 0.04;
       }
     } else {
-      // Idle: calm low-amplitude breathing baseline
       for (let i = 0; i < barCount; i++) {
         const env = 0.45 + 0.55 * Math.sin((i / barCount) * Math.PI);
         const breath = 0.08 + 0.06 * Math.sin(phase * 1.4 + i * 0.12);
@@ -154,31 +150,30 @@ export function createWaveformRenderer(canvas, { getReducedMotion = () => false 
 
     const sweepIdx = state === "processing" ? ((phase * 0.85) % 1) * barCount : -99;
 
-    // Attack/release smoothing & hairline bar rendering
     for (let i = 0; i < barCount; i++) {
       const tgt = targets[i];
       const cur = levels[i];
-      const rate = tgt > cur ? 0.42 : 0.14; // fast attack, slow release
+      const rate = tgt > cur ? 0.42 : 0.14;
       const next = cur + (tgt - cur) * rate;
       levels[i] = next;
 
       const halfH = Math.max(1.5, next * maxHalfH);
       const x = Math.round(padX + i * pitch) + 0.5;
-      const alpha = Math.min(1, 0.25 + next * 0.75);
+      const alpha = Math.min(1, 0.28 + next * 0.72);
 
       if (state === "listening") {
-        ctx.fillStyle = `rgba(229, 160, 36, ${alpha.toFixed(2)})`;
+        ctx.fillStyle = `rgba(233, 183, 72, ${alpha.toFixed(2)})`;
       } else if (state === "processing") {
         const inSweep = Math.abs(i - sweepIdx) < 9;
         ctx.fillStyle = inSweep
-          ? `rgba(229, 160, 36, ${alpha.toFixed(2)})`
-          : `rgba(236, 232, 221, ${(0.18 + next * 0.35).toFixed(2)})`;
+          ? `rgba(233, 183, 72, ${alpha.toFixed(2)})`
+          : `rgba(244, 243, 234, ${(0.22 + next * 0.42).toFixed(2)})`;
       } else if (state === "speaking") {
-        ctx.fillStyle = `rgba(108, 199, 156, ${alpha.toFixed(2)})`;
+        ctx.fillStyle = `rgba(167, 216, 193, ${alpha.toFixed(2)})`;
       } else if (state === "error") {
-        ctx.fillStyle = "rgba(212, 75, 55, 0.55)";
+        ctx.fillStyle = "rgba(240, 155, 134, 0.65)";
       } else {
-        ctx.fillStyle = `rgba(236, 232, 221, ${(0.22 + next * 0.65).toFixed(2)})`;
+        ctx.fillStyle = `rgba(244, 243, 234, ${(0.25 + next * 0.65).toFixed(2)})`;
       }
 
       ctx.fillRect(x, midY - halfH, barW, halfH * 2);

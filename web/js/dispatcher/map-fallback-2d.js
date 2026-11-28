@@ -1,12 +1,13 @@
 /**
  * 2D Leaflet fallback map for the Nida-Grid dispatcher workstation (Section E5 / D.3c).
- * Uses the same custom SVG markers, callout, route rendering, animated unit motion,
- * coordinate rulers, and locating hooks as the 3D MapLibre view.
+ * Uses initBrandLeafletMap so the 2D fallback matches the exact muted cream/sage/water/tan
+ * visual style of the original maps, along with shared coordinate rulers, SVG markers,
+ * callout, route rendering, and animated unit motion.
  */
 
 import { el, buildSimulatedRoute, formatCoord, formatEta, bearingDeg } from "../core/utils.js";
 import { icon, iconForCapability } from "../core/icons.js";
-import { t } from "../core/i18n.js";
+import { initBrandLeafletMap } from "../core/brand-map-2d.js";
 
 export const DESK_CENTERS = {
   rawalpindi: { center: [73.067, 33.6247], zoom: 12.2 },
@@ -41,7 +42,7 @@ export function createMarkerNode({ kind, unitId = "", capability = "ambulance", 
       const card = el(
         "div",
         { className: "ng-callout" },
-        el("div", { className: "ng-callout-type" }, callout.typeLabel || "INCIDENT"),
+        el("div", { className: "ng-callout-type" }, callout.typeLabel || "Incident"),
         el("div", { className: "ng-callout-place" }, callout.place || formatCoord(callout.coords)),
         el(
           "div",
@@ -53,10 +54,10 @@ export function createMarkerNode({ kind, unitId = "", capability = "ambulance", 
       wrap.appendChild(card);
     }
   } else if (kind === "witness") {
-    const badge = el("span", { className: "ng-unit-badge", style: "border-color:#ECE8DD;color:#ECE8DD;border-radius:50%;width:24px;height:24px;" }, icon("witness", { size: 14 }));
+    const badge = el("span", { className: "ng-unit-badge", style: "border-color:#163632;color:#163632;border-radius:50%;width:22px;height:22px;" }, icon("witness", { size: 13 }));
     wrap.appendChild(badge);
   } else if (kind === "localPin") {
-    const badge = el("span", { className: "ng-unit-badge", style: "border-color:#E5A024;color:#E5A024;" }, icon("reticle", { size: 14 }));
+    const badge = el("span", { className: "ng-unit-badge", style: "border-color:#CFA036;color:#132824;background:#F7EBCC;" }, icon("reticle", { size: 14 }));
     wrap.appendChild(badge);
   } else {
     const cls = ["ng-unit-badge"];
@@ -67,7 +68,7 @@ export function createMarkerNode({ kind, unitId = "", capability = "ambulance", 
     if (etaStr) {
       wrap.appendChild(el("span", { className: "ng-unit-eta-tag" }, `${unitId} ${etaStr}`));
     }
-    wrap.appendChild(el("span", { className: cls.join(" ") }, icon(iconForCapability(capability), { size: 15 })));
+    wrap.appendChild(el("span", { className: cls.join(" ") }, icon(iconForCapability(capability), { size: 14 })));
   }
 
   return wrap;
@@ -86,20 +87,18 @@ export function createMapFallback2D({
     throw new Error("Leaflet library not loaded");
   }
 
-  const map = L.map(containerEl, {
+  const brandHandle = initBrandLeafletMap(containerEl, {
     center: [33.664, 73.072],
     zoom: 12,
     minZoom: 10,
     maxZoom: 18,
     maxBounds: TWIN_CITIES_BOUNDS,
     zoomControl: false,
+    scaleControl: false,
     attributionControl: true,
+    interactive: true,
   });
-
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
-  }).addTo(map);
+  const map = brandHandle.map;
 
   const markerLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
@@ -182,22 +181,19 @@ export function createMapFallback2D({
     lastIncidentPin = incident?.coords || localPin || null;
     lastUnitPin = null;
 
-    // Route
     if (route && Array.isArray(route.coords) && route.coords.length >= 2) {
       const latlngs = route.coords.map(([lng, lat]) => [lat, lng]);
-      // Dark casing + crisp green line
-      L.polyline(latlngs, { color: "#091712", weight: 7, opacity: 0.9 }).addTo(routeLayer);
+      L.polyline(latlngs, { color: "#163632", weight: 6.5, opacity: 0.9 }).addTo(routeLayer);
       L.polyline(latlngs, {
-        color: "#3FA376",
+        color: "#215E46",
         weight: 3.5,
         opacity: 0.95,
         dashArray: route.simulated ? "6 4" : undefined,
       }).addTo(routeLayer);
 
-      // Route label tooltip at midpoint
       const mid = latlngs[Math.floor(latlngs.length / 2)];
       if (mid && route.label) {
-        L.tooltip({ permanent: true, direction: "top", className: "ng-route-tip" })
+        L.tooltip({ permanent: true, direction: "top" })
           .setLatLng(mid)
           .setContent(route.label)
           .addTo(routeLayer);
@@ -208,7 +204,6 @@ export function createMapFallback2D({
       }
     }
 
-    // Units
     for (const u of units) {
       if (!Array.isArray(u.start)) continue;
       if (u.selected || u.recommended) lastUnitPin = u.start;
@@ -225,17 +220,14 @@ export function createMapFallback2D({
       addDomMarker(u.start, node);
     }
 
-    // Witness pin
     if (Array.isArray(witnessPin)) {
       addDomMarker(witnessPin, createMarkerNode({ kind: "witness" }));
     }
 
-    // Local reference pin
     if (Array.isArray(localPin)) {
       addDomMarker(localPin, createMarkerNode({ kind: "localPin" }));
     }
 
-    // Incident pin (on top)
     if (incident && Array.isArray(incident.coords)) {
       addDomMarker(
         incident.coords,
@@ -265,7 +257,7 @@ export function createMapFallback2D({
 
     const durationMs = 7000;
     const startTs = performance.now();
-    const travelledLine = L.polyline([[pts[0][1], pts[0][0]]], { color: "#E5A024", weight: 3.5, opacity: 0.9 }).addTo(routeLayer);
+    const travelledLine = L.polyline([[pts[0][1], pts[0][0]]], { color: "#E9B748", weight: 3.5, opacity: 0.95 }).addTo(routeLayer);
 
     function step(ts) {
       if (!movingMarker) return;
@@ -352,8 +344,7 @@ export function createMapFallback2D({
         resizeObs.disconnect();
         resizeObs = null;
       }
-      map.off();
-      map.remove();
+      brandHandle.destroy();
     },
   };
 }

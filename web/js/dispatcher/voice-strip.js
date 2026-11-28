@@ -131,7 +131,7 @@ export function createVoiceStrip({
     "button",
     {
       type: "button",
-      className: "btn btn-compact btn-ghost",
+      className: "voice-badge-btn",
       "aria-label": t("voicePause"),
       onClick: () => {
         stopListening();
@@ -139,14 +139,14 @@ export function createVoiceStrip({
         if (state !== "error") setStripState("idle");
       },
     },
-    icon("stop", { size: 14 })
+    t("voicePause")
   );
 
   const clearBtn = el(
     "button",
     {
       type: "button",
-      className: "btn btn-compact btn-ghost",
+      className: "voice-badge-btn",
       "aria-label": t("voiceClear"),
       onClick: () => {
         provisionalText = "";
@@ -161,7 +161,7 @@ export function createVoiceStrip({
     "button",
     {
       type: "button",
-      className: "btn btn-compact btn-primary hidden",
+      className: "voice-badge-btn voice-badge-btn-amber hidden",
       onClick: () => {
         errorCode = null;
         errorText = "";
@@ -176,7 +176,7 @@ export function createVoiceStrip({
     "button",
     {
       type: "button",
-      className: "btn btn-compact btn-ghost hidden",
+      className: "voice-badge-btn voice-badge-btn-amber hidden",
       title: "Training demo: send scripted caller Urdu phrase over /api/v1/voice",
       onClick: () => {
         if (typeof onSimulateCallerTurn === "function") {

@@ -72,8 +72,8 @@ export async function createMap3D({
   onFallback = () => {},
 } = {}) {
   const maplibregl = await loadMapLibreAssets();
-  const styleRes = await fetch("/data/map-style-ops.json");
-  if (!styleRes.ok) throw new Error("Failed to load local ops map style");
+  const styleRes = await fetch("/data/map-style-brand-3d.json");
+  if (!styleRes.ok) throw new Error("Failed to load local brand 3D map style");
   const styleJson = await styleRes.json();
 
   let pitch3d = Boolean(initialPitch3d);
@@ -140,10 +140,10 @@ export async function createMap3D({
             type: "hillshade",
             source: "nida-dem",
             paint: {
-              "hillshade-shadow-color": "#08140F",
-              "hillshade-highlight-color": "#264B3B",
-              "hillshade-accent-color": "#163126",
-              "hillshade-exaggeration": 0.35,
+              "hillshade-shadow-color": "#A3AC9A",
+              "hillshade-highlight-color": "#FBFBF3",
+              "hillshade-accent-color": "#C7D1B6",
+              "hillshade-exaggeration": 0.24,
             },
           },
           "water"
@@ -157,7 +157,7 @@ export async function createMap3D({
       disableTerrainGracefully();
     }
 
-    // 2. Route GeoJSON sources & layers (casing + remaining green + travelled amber)
+    // 2. Route GeoJSON sources & layers (dark green casing + safe green + travelled amber)
     if (!map.getSource("nida-route")) {
       map.addSource("nida-route", {
         type: "geojson",
@@ -172,21 +172,21 @@ export async function createMap3D({
         type: "line",
         source: "nida-route",
         layout: { "line-cap": "butt", "line-join": "miter" },
-        paint: { "line-color": "#081611", "line-width": 7, "line-opacity": 0.92 },
+        paint: { "line-color": "#163632", "line-width": 7, "line-opacity": 0.92 },
       });
       map.addLayer({
         id: "nida-route-line",
         type: "line",
         source: "nida-route",
         layout: { "line-cap": "butt", "line-join": "miter" },
-        paint: { "line-color": "#3FA376", "line-width": 3.5, "line-opacity": 0.96 },
+        paint: { "line-color": "#215E46", "line-width": 3.5, "line-opacity": 0.96 },
       });
       map.addLayer({
         id: "nida-route-done-line",
         type: "line",
         source: "nida-route-done",
         layout: { "line-cap": "butt", "line-join": "miter" },
-        paint: { "line-color": "#E5A024", "line-width": 3.8, "line-opacity": 0.95 },
+        paint: { "line-color": "#E9B748", "line-width": 3.8, "line-opacity": 0.95 },
       });
     }
   }
