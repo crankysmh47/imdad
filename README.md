@@ -19,14 +19,21 @@ python -m venv .venv
 .\.venv\Scripts\python run.py
 ```
 
-On macOS or Linux use `.venv/bin/python` in place of the Windows executable. Open http://127.0.0.1:8000. The starter serves a contract console and an in-memory mock API. The worked example creates a typed report, confirms it, assigns a unit and advances the crew. Use separate caller, desk and crew clients for frontend development. The console includes the fixture credentials.
+On macOS or Linux use `.venv/bin/python` in place of the Windows executable. Open http://127.0.0.1:8000 and choose **Civilian** or **Rescue Team**. Use separate browser tabs for Caller, Dispatcher and Crew. In fixture mode, use the passcode `fixture` for staff sign-in.
 
-The frontend runs entirely against the mock with **zero provider keys**. The backend can be built using HTTP clients, the contract console and the checked-in smoke check, independently of the frontend branch.
+The frontend runs against the mock with **zero provider keys**. In **Civilian**, open **Try the Faizabad training scenario**, load the sample report and send it. Sign in as `rawalpindi` from **Rescue Team**, open the case, confirm the scene and approve an ambulance. Sign in as the assigned unit in the third tab, acknowledge the assignment and select **Depart**. The caller tracker updates to **En route**.
+
+**Voice message** records up to 40 seconds with local playback and sends the recording through the existing voice channel for transcription. The desk sees the saved transcript, and can hear the audio during transfer if connected. **Talk to rescue** opens a two-way in-app voice session. The mock relays browser audio and uses scripted Urdu transcription. The workstation can suggest a small set of Twin Cities landmarks from partial or final text. The scene pin confirmed by the dispatcher is the routing destination.
 
 ```powershell
 .\.venv\Scripts\python checks/smoke.py
 ```
 
-The final backend will start with `python run.py --live`, serving the same `web/` and `/api/v1` from one origin. The fallback command above is for loopback fixture development. Agency integrations and WhatsApp are simulations in both modes. Provider keys for speech and the LLM belong on the backend.
+Use `python run.py --live` to serve the same frontend with the SQLite backend. Live voice providers and staff credentials are configured on the backend. Agency integrations and WhatsApp are simulations in both modes.
+
+## Frontend credits
+
+- Leaflet 1.9.4 (BSD-2-Clause), OpenStreetMap contributors and OpenFreeMap. [Map sources and licenses](web/maps/CREDITS.md)
+- Barlow and Barlow Condensed. [SIL Open Font License](web/brand/OFL.txt)
 
 The repository is private for team development. The CYE submission plan requires a public source link and a working deployment at submission. Review the repo contents and switch visibility when the team is ready to submit. [CYE rulebook](https://www.capitalyouthexpo.com/rulebooks/04-hackathon.pdf)
