@@ -8,7 +8,7 @@
 
 import { el, clearNode } from "../core/utils.js";
 import { t } from "../core/i18n.js";
-import { getState } from "../core/store.js";
+import { getState, patchDispatcher } from "../core/store.js";
 import { navigate } from "../core/router.js";
 import { initBrandLeafletMap } from "../core/brand-map-2d.js";
 import { runSixtySecondDemo } from "../demo/walkthrough.js";
@@ -53,11 +53,13 @@ export function mountLandingView(container) {
           demoBtn.disabled = true;
           try {
             if (st.health.mode === "fixture") {
-              await runSixtySecondDemo({
+              const demo = await runSixtySecondDemo({
                 onStepNotice: (msg) => {
                   demoStatusEl.textContent = `Demo data: ${msg}`;
                 },
               });
+              if (destroyed) return;
+              patchDispatcher({ selectedCaseId: demo.case_id, selectedUnitId: null, conflict: null });
             }
             if (!destroyed) navigate("dispatcher");
           } catch {
