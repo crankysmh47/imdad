@@ -295,6 +295,7 @@ export function createMapFallback2D({
   return {
     mode: "2d",
     renderData,
+    stopMotion: () => map.stop(),
     flyToDesk(desk) {
       const cfg = DESK_CENTERS[desk] || DESK_CENTERS.rawalpindi;
       if (getReducedMotion()) {
@@ -305,7 +306,8 @@ export function createMapFallback2D({
     },
     flyOverview() {
       const cfg = DESK_CENTERS.overview;
-      map.flyTo([cfg.center[1], cfg.center[0]], 11, { duration: getReducedMotion() ? 0 : 0.7 });
+      if (getReducedMotion()) map.setView([cfg.center[1], cfg.center[0]], 11, { animate: false });
+      else map.flyTo([cfg.center[1], cfg.center[0]], 11, { duration: 0.7 });
     },
     flyLock(coords) {
       if (!Array.isArray(coords)) return;

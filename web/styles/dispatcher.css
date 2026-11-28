@@ -949,3 +949,11 @@ html[dir="rtl"] .disp-queue-head .section-heading {
   font-size: 10px !important;
   margin: 0 8px 8px 0 !important;
 }
+
+.desk-roster { position: relative; color: var(--ink-0); }
+.desk-roster summary { cursor: pointer; padding: 6px; }
+.roster-body { position: absolute; inset-inline-end: 0; z-index: 510; width: min(28rem, 85vw); max-height: 72vh; overflow-y: auto; padding: var(--sp-4); background: var(--bg-field); border: 1px solid var(--line); }
+.roster-rows { padding-inline-start: 16px; }
+.roster-rows li { padding-block: 5px; border-bottom: 1px solid var(--line-soft); }
+.roster-rows small { display: block; }
+.readback-editor summary { cursor: pointer; }

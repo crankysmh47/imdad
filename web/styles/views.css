@@ -580,3 +580,19 @@ html[dir="rtl"] .landing-block-title {
   0% { transform: scale(1); opacity: 0.85; }
   100% { transform: scale(2.8); opacity: 0; }
 }
+
+.caller-stack { display: grid; gap: 14px; margin-top: 14px; }
+.caller-stack .intake-map-canvas { height: clamp(260px, 43dvh, 465px); }
+.caller-map-wrap { position: relative; isolation: isolate; }
+.caller-map-actions { position: absolute; inset-block-start: 8px; inset-inline-end: 10px; z-index: 450; display: grid; gap: 5px; justify-items: end; }
+.caller-map-actions .btn { background: var(--bg-field); color: var(--ink-0); }
+.caller-map-actions .live-gps-control { max-width: 12rem; background: var(--bg-field); padding: 4px; }
+.caller-map-actions .live-gps-control p { margin: 4px; }
+.caller-record { min-height: 56px; align-self: center; width: min(100%, 22rem); }
+.tracker-summary { display: grid; gap: 4px; border: 1px solid var(--line); border-inline-start: 5px solid var(--amber); background: var(--bg-field); padding: var(--sp-4); }
+.tracker-case-id, .tracker-summary time { color: var(--ink-2); font-size: var(--text-sm); }
+.tracker-status { margin: 0; font: 700 var(--text-2xl)/1 var(--font-display); }
+.shell-theme { background: var(--bg-field); color: var(--ink-0); border: 1px solid var(--line); padding: 4px; }
+@media (max-width: 600px) {
+  .caller-stack .intake-map-canvas { height: clamp(215px, 34dvh, 315px); }
+}

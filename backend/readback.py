@@ -1,0 +1,93 @@
+"""Revision-scoped operator corrections and optional Urdu synthesis."""
+
+import base64
+import io
+import json
+import os
+import threading
+import wave
+from functools import lru_cache
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+FIELDS = ("place_text", "incident_detail", "affected", "injury", "fire", "trapped")
+_tts_lock = threading.Lock()
+
+
+def make_readback(data, turns, revision):
+    field = data.get("field")
+    value = data.get("value")
+    script = data.get("script")
+    source = next((turn for turn in turns if turn["seq"] == data.get("seq") and turn["role"] == "caller"), None)
+    if field not in FIELDS or source is None or not isinstance(script, str) or not 1 <= len(script.strip()) <= 320:
+        raise HTTPException(422, "Choose a caller turn, a field, and a short Urdu readback.")
+    if field == "affected":
+        valid = type(value) is int and 0 <= value <= 999
+    elif field in ("injury", "fire", "trapped"):
+        valid = value in ("reported", "denied", "unknown")
+    else:
+        valid = isinstance(value, str) and 1 <= len(value.strip()) <= 240
+    if not valid:
+        raise HTTPException(422, "Invalid corrected value.")
+    return {
+        "id": str(uuid4()), "revision": revision, "seq": source["seq"],
+        "field": field, "original": source["text"], "value": value, "script": script.strip(),
+        "state": "sent",
+    }
+
+
+def readbacks(conn, case_id):
+    return [json.loads(row[0]) for row in conn.execute(
+        "SELECT payload_json FROM readbacks WHERE case_id = ? ORDER BY rowid", (case_id,)
+    )]
+
+
+def apply_readbacks(assessment, records):
+    if not assessment:
+        return assessment
+    confirmed = {}
+    for item in records:
+        if item["state"] == "confirmed":
+            confirmed[item["field"]] = item["value"]
+    result = dict(assessment)
+    if not confirmed:
+        return result
+    hazards = dict(result["hazards"])
+    resources = list(result["resources"])
+    for field, value in confirmed.items():
+        if field in hazards:
+            hazards[field] = value
+            service = {"injury": "ambulance", "fire": "fire", "trapped": "rescue"}[field]
+            if value == "reported" and service not in resources:
+                resources.append(service)
+            if value != "reported" and service in resources and (field != "injury" or not {"crash", "medical"}.intersection(result["tags"])):
+                resources.remove(service)
+        else:
+            result[field] = value
+    result.update(hazards=hazards, resources=resources, confirmed_corrections=confirmed)
+    if resources:
+        result.update(action="suggest_dispatch", urgency="prompt_review")
+    elif result["action"] == "suggest_dispatch":
+        result.update(action="clarify", urgency="unknown")
+    return result
+
+
+@lru_cache(maxsize=1)
+def _voice(model_path):
+    from piper import PiperVoice
+    return PiperVoice.load(model_path)
+
+
+def synthesize(script):
+    path = os.getenv("NIDA_URDU_VOICE")
+    if not path:
+        raise HTTPException(503, "Urdu audio is unavailable. Read the displayed script over push-to-talk.")
+    try:
+        with _tts_lock:
+            output = io.BytesIO()
+            with wave.open(output, "wb") as wav:
+                _voice(path).synthesize_wav(script, wav)
+        return {"audio": base64.b64encode(output.getvalue()).decode("ascii")}
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
+        raise HTTPException(503, "Urdu audio is unavailable. Read the displayed script over push-to-talk.") from error

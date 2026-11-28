@@ -31,6 +31,8 @@ const FIXTURE_BUSY_ROSTER = {
 export function createAnalysisPane({
   getMode = () => "fixture",
   getGazetteer = () => [],
+  onTransfer = () => {},
+  onReadback = () => {},
   onConfirmPin = () => {},
   onReviewNewInfo = () => {},
   onRequestReconnect = () => {},
@@ -74,6 +76,8 @@ export function createAnalysisPane({
     headTitle.textContent = t("analysisTitle");
     closeBtn.setAttribute("aria-label", t("closeCasePanel"));
     closeBtn.setAttribute("title", t("closeCasePanel"));
+    if (scroll.querySelector(".readback-editor:focus-within") && scroll.dataset.caseId === caseView?.case_id) return;
+    scroll.dataset.caseId = caseView?.case_id || "";
     clearNode(scroll);
     currentTimerNode = null;
     currentCreatedAt = caseView?.created_at || null;
@@ -120,6 +124,8 @@ export function createAnalysisPane({
       );
     }
 
+    if (caseView.outside_coverage) scroll.append(el("p", { className: "notice notice-amber" }, "Scene outside the Twin Cities demo area. Review the pin or refer the case."));
+
     // 1. Case summary header
     currentTimerNode = el("span", { className: "mono", style: "font-size:0.875rem;color:var(--ink-1);" }, formatElapsed(caseView.created_at));
     const headerSec = el(
@@ -149,7 +155,7 @@ export function createAnalysisPane({
         el(
           "div",
           { style: "display:flex;justify-content:space-between;gap:8px;font-size:0.75rem;color:var(--ink-2);" },
-          bdiMono(formatCoord(caseView.pin || localPin || locatingTarget?.coords, 5)),
+          bdiMono(formatCoord(localPin || caseView.pin || locatingTarget?.coords, 5)),
           el("span", {}, locationSourceLabel)
         ),
         localPin ? el("div", { style: "font-size:0.75rem;color:var(--rust);" }, t("manualPinNote")) : null
@@ -157,8 +163,8 @@ export function createAnalysisPane({
       el(
         "div",
         { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;" },
-        !caseView.pin_confirmed && caseView.pin && caseView.status !== "closed" && caseView.status !== "referred"
-          ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: onConfirmPin }, t("confirmPinBtn"))
+        (!caseView.pin_confirmed || localPin) && (caseView.pin || localPin) && caseView.status !== "closed" && caseView.status !== "referred"
+          ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: () => onConfirmPin(localPin) }, t("confirmPinBtn"))
           : null,
         el("button", { type: "button", className: "btn btn-compact", onClick: onReplayLocating }, t("replayLocating")),
         el(
@@ -551,6 +557,11 @@ export function createAnalysisPane({
           : null
       )
     );
+    if (!isClosedOrReferred && !caseView.assignments?.length && !caseView.linked_to && !caseView.linked_cases?.length) {
+      const desk = caseView.desk === "rawalpindi" ? "islamabad" : "rawalpindi";
+      dispDetails.append(el("button", { type: "button", className: "btn btn-compact", onClick: () => onTransfer(desk, dispositionReasonText.trim()) },
+        "Transfer to " + (desk === "rawalpindi" ? "Rawalpindi" : "Islamabad")));
+    }
     if (isClosedOrReferred) dispDetails.open = true;
     scroll.appendChild(dispDetails);
 
@@ -558,6 +569,48 @@ export function createAnalysisPane({
       ...(caseView.linked_to ? [caseView.linked_to] : []),
       ...(caseView.linked_cases || []),
     ];
+    const callerTurns = (caseView.turns || []).filter((turn) => turn.role === "caller");
+    const latestReadback = caseView.readbacks?.at(-1);
+    if (latestReadback) {
+      scroll.append(el("div", { className: "notice notice-amber" },
+        el("strong", {}, "Urdu readback · " + latestReadback.state.replaceAll("_", " ")),
+        el("div", { dir: "auto" }, latestReadback.original),
+        el("div", { dir: "rtl", lang: "ur", className: "urdu-copy" }, latestReadback.script)));
+    }
+    if (callerTurns.length && !isClosedOrReferred) {
+      const seq = el("select", { className: "input", "aria-label": "Source caller turn" },
+        ...callerTurns.map((turn) => el("option", { value: turn.seq }, String(turn.seq))));
+      seq.value = String(callerTurns.at(-1).seq);
+      const original = el("p", { dir: "auto", className: "urdu-copy" }, callerTurns.at(-1).text);
+      seq.addEventListener("change", () => { original.textContent = callerTurns.find((turn) => turn.seq === Number(seq.value)).text; });
+      const field = el("select", { className: "input", "aria-label": "Corrected field" },
+        ...Object.entries({place_text: "Landmark", incident_detail: "Incident detail", affected: "Affected count", injury: "Injury", fire: "Fire", trapped: "Entrapment"})
+          .map(([value, label]) => el("option", { value }, label)));
+      const value = el("input", { className: "input", dir: "auto", required: true, maxlength: 240, "aria-label": "Corrected value", placeholder: "Corrected value" });
+      const hazard = el("select", { className: "input hidden", "aria-label": "Corrected hazard" },
+        ...["unknown", "reported", "denied"].map((option) => el("option", { value: option }, tHazardVal(option))));
+      field.addEventListener("change", () => {
+        const isHazard = ["injury", "fire", "trapped"].includes(field.value);
+        hazard.classList.toggle("hidden", !isHazard);
+        value.classList.toggle("hidden", isHazard);
+        value.required = !isHazard;
+        value.type = field.value === "affected" ? "number" : "text";
+        value.min = 0;
+        value.max = 999;
+      });
+      const script = el("textarea", { className: "input urdu-copy", dir: "rtl", lang: "ur", maxlength: 320, required: true,
+        "aria-label": "Urdu readback wording", placeholder: "تصدیق کے لیے درست تفصیل لکھیں" });
+      const form = el("form", { className: "field", onSubmit: (event) => {
+        event.preventDefault();
+        document.activeElement?.blur();
+        onReadback({seq: Number(seq.value), field: field.value,
+          value: !hazard.classList.contains("hidden") ? hazard.value : field.value === "affected" ? Number(value.value) : value.value,
+          script: script.value, revision: assessment?.revision ?? null, previous: latestReadback?.id ?? null});
+      } }, seq, original, field, value, hazard, script, el("button", { className: "btn btn-amber", type: "submit" }, "Send and play in Urdu"));
+      scroll.append(el("details", { className: "readback-editor analysis-section" },
+        el("summary", {}, "Correct report and read back"), form));
+    }
+
     const duplicates = caseView.linked_to ? [] : caseView.possible_duplicates || [];
     if (related.length || duplicates.length) {
       scroll.appendChild(el("details", { className: "analysis-section" },

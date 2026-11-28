@@ -409,6 +409,7 @@ export async function createMap3D({
   return {
     mode: "3d",
     renderData,
+    stopMotion: () => map.stop(),
     flyToDesk(desk) {
       const cfg = DESK_CENTERS[desk] || DESK_CENTERS.rawalpindi;
       const opts = {

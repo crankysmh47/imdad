@@ -19,11 +19,11 @@ import {
   patchDispatcher,
   setCaseDetail,
   setMapMode3d,
-  isManualReducedMotion,
   getSavedPaneWidths,
   savePaneWidths,
   pushToast,
 } from "../core/store.js";
+import { createRoster } from "./roster.js";
 import { renderShell } from "../views/shell.js";
 import { loadGazetteer, matchLocations, nearestLandmark } from "./gazetteer.js";
 import { createVoiceStrip } from "./voice-strip.js";
@@ -51,6 +51,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
   let voiceStrip = null;
   let queuePane = null;
   let analysisPane = null;
+  let roster = null;
   let workspaceEl = null;
   let setMobileTabFn = null;
   let mobileTab = "queue";
@@ -114,6 +115,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       shellHandle.destroy();
       shellHandle = null;
     }
+    roster = null;
     queuePane = null;
     analysisPane = null;
     workspaceEl = null;
@@ -147,7 +149,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     );
   }
 
-  function renderLoginScreen(errorMessage = "") {
+  function renderLoginScreen(errorMessage = "", initialDesk = "rawalpindi") {
     cleanupWorkbench();
     clearNode(container);
 
@@ -155,11 +157,11 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     shellHandle = renderShell({
       activeTab: "rescue",
       breadcrumb: t("bcDispatcher"),
-      onLangChange: () => renderLoginScreen(errorMessage),
-      onMotionChange: () => renderLoginScreen(errorMessage),
+      onLangChange: () => renderLoginScreen(errorMessage, deskVal),
+      onMotionChange: () => renderLoginScreen(errorMessage, deskVal),
     });
 
-    let deskVal = "rawalpindi";
+    let deskVal = initialDesk;
     let passVal = state.health.mode === "fixture" ? "fixture" : "";
 
     const deskBtns = {};
@@ -207,7 +209,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           errBox.classList.add("hidden");
           submitBtn.disabled = true;
           try {
-            const { data } = await api.signIn({ role: "dispatcher", id: deskVal, passcode: passVal });
+            const { data } = await api.signIn({ role: "dispatcher", id: deskVal, passcode: passInput.value });
             setSession("dispatcher", data);
             renderWorkbench();
           } catch (err) {
@@ -478,6 +480,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       const { data, latencyMs } = await api.listCases(session.token);
       if (destroyed || getState().sessions.dispatcher !== session) return;
       const cases = data.cases || [];
+      if (roster?.element.open) void roster.refresh();
       let queueChanged = JSON.stringify(cases) !== JSON.stringify(st.dispatcher.cases);
       let selectedChanged = false;
       const seen = st.dispatcher.seenCaseIds;
@@ -731,7 +734,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         }
       } else {
         setSession("dispatcher", null);
-        renderLoginScreen(`Sign in to ${nextDesk} desk with live credentials.`);
+        renderLoginScreen("", nextDesk);
       }
     };
 
@@ -778,6 +781,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       t("queueTitle")
     );
 
+    roster = createRoster(session.token);
     const handoverItems = el("div", { className: "field-hint" });
     const handover = state.health.mode === "live" ? el("details", {
       onToggle: async (event) => {
@@ -816,6 +820,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         { className: "disp-head-controls" },
         drawerBtn,
         connPill,
+        roster.element,
         makeRoleSwitcher("dispatcher"),
         deskSwitch,
         el(
@@ -836,7 +841,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     // Passive Caller Audio & Voice Message Monitor strip
     voiceStrip = createVoiceStrip({
-      getReducedMotion: () => isManualReducedMotion(),
+      getReducedMotion: () => getState().reducedMotion,
       getMode: () => getState().health.mode,
       getGazetteer: () => gazetteerEntries,
       onLocationHover: (entry) => {
@@ -919,7 +924,16 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     analysisPane = createAnalysisPane({
       getMode: () => getState().health.mode,
       getGazetteer: () => gazetteerEntries,
-      onConfirmPin: () => runCaseAction("confirm_pin"),
+      onConfirmPin: async (pin) => {
+        const caseId = getState().dispatcher.selectedCaseId;
+        const updated = await runCaseAction("confirm_pin", pin ? {pin} : {});
+        if (updated && pin) {
+          const localPins = { ...getState().dispatcher.localPins };
+          delete localPins[caseId];
+          patchDispatcher({ localPins });
+          renderAnalysis();
+        }
+      },
       onReviewNewInfo: () => runCaseAction("review_new_info"),
       onRequestReconnect: () => runCaseAction("request_reconnect"),
       onLinkCase: (id) => runCaseAction("link_case", { witness_case_id: id }),
@@ -951,6 +965,22 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         }
         renderAnalysis();
       },
+      onTransfer: async (desk, reason) => {
+        const state = getState();
+        if (!reason) { pushToast({message: t("dispositionReasonPlaceholder"), tone: "rust"}); return; }
+        const caseId = state.dispatcher.selectedCaseId;
+        try {
+          await api.transferCase(caseId, state.sessions.dispatcher.token, desk, reason);
+          if (getState().dispatcher.selectedCaseId === caseId) {
+            patchDispatcher({ selectedCaseId: null, selectedUnitId: null });
+            bindVoiceToSelectedCase();
+            renderAnalysis();
+          }
+          await pollOnce();
+          pushToast({message: "Case transferred to " + desk + "."});
+        } catch (err) { handleApiError(err); }
+      },
+      onReadback: (payload) => runCaseAction("correct_readback", payload),
       onDisposition: async (action, reason) => {
         if (!reason) {
           pushToast({ message: t("dispositionReasonPlaceholder") });
@@ -1145,6 +1175,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     if (destroyed) return;
     if (topic === "prefs" && voiceStrip) {
       voiceStrip.refreshPrefs();
+      if (getState().reducedMotion) { mapEngine?.stopMotion?.(); if (locatingCtrl.isActive()) locatingCtrl.skip(); }
     }
   });
 

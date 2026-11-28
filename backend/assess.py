@@ -8,6 +8,7 @@ import re
 import threading
 from urllib.request import Request, urlopen
 
+from backend.groq_io import open_inference
 from backend.config import PROVIDER_USER_AGENT, resolve_llm_mode
 
 ALLOWED_TAGS = ("crash", "medical", "fire", "other")
@@ -120,7 +121,7 @@ def _extract_deterministic(caller_turns: list[dict]) -> dict:
 
     crash_pats = ["ٹکرائی", "ٹکرا", "ٹکر", "تکرائی", "حادثہ", "ایکسیڈنٹ", "موٹر سائیکل", "موٹرسائیکل", "takrai", "takkar", "collision", "collided", "crash", "accident"]
     medical_pats = ["بے ہوش", "دل کا دورہ", "سانس", "خون بہہ", "مریض", "behosh", "heart attack", "medical", "unconscious", "bleeding"]
-    injury_neg_pats = ["کوئی زخمی نہیں", "زخمی نہیں", "koi zakhmi nahin", "zakhmi nahi", "no one is injured", "no injury", "nobody injured", "uninjured"]
+    injury_neg_pats = ["کوئی زخمی نہیں", "زخمی نہیں", "koi zakhmi nahin", "zakhmi nahi", "no one is injured", "no injury", "nobody injured", "uninjured", "چوٹ نہیں آئی", "کسی کو کوئی چوٹ نہیں"]
     injury_pos_pats = ["ایک شخص زخمی", "زخمی", "سکمی", "شدید زخمی", "چوٹ", "zakhmi", "injured"]
     fire_neg_pats = ["کوئی آگ نہیں", "آگ نہیں", "aag nahin", "aag nahi", "no fire", "not on fire"]
     fire_pos_pats = ["آگ لگ گئی", "آگ لگی", "آگ لگ رہی", "آگ لگ چکی", "شعلے", "aag lag", "caught fire", "on fire", "fire"]
@@ -129,6 +130,7 @@ def _extract_deterministic(caller_turns: list[dict]) -> dict:
     non_em_pats = ["دفتر کے اوقات", "دفتر کے اوکات", "اوقات کار", "ٹائمنگ", "office hours", "working hours", "timings"]
     referral_pats = ["بجلی بند", "پانی نہیں", "سٹریٹ لائٹ", "کوڑا", "power outage", "water supply", "street light"]
 
+    fire_uncertain_pats = ["آگ لگی ہے یا نہیں", "آگ لگی یا نہیں", "آگ کا پتا نہیں", "whether there is a fire", "not sure if there is a fire"]
     for turn in caller_turns:
         seq = turn["seq"]
         text = turn["text"]
@@ -163,12 +165,13 @@ def _extract_deterministic(caller_turns: list[dict]) -> dict:
                     affected = cnt
                     evidence.append({"field": "affected", "seq": seq, "quote": cnt_q})
 
-        fire_neg_q = _find_span(text, fire_neg_pats)
+        fire_uncertain = _find_span(text, fire_uncertain_pats)
+        fire_neg_q = _find_span(text, fire_neg_pats) if not fire_uncertain else None
         if fire_neg_q:
             hazards["fire"] = "denied"
             evidence.append({"field": "hazards.fire", "seq": seq, "quote": fire_neg_q})
         else:
-            fire_pos_q = _find_span(text, fire_pos_pats)
+            fire_pos_q = _find_span(text, fire_pos_pats) if not fire_uncertain else None
             if fire_pos_q:
                 hazards["fire"] = "reported"
                 if "fire" not in tags:
@@ -297,7 +300,7 @@ def _call_llm(caller_turns: list[dict]) -> dict | None:
                 },
                 method="POST",
             )
-            with urlopen(req, timeout=4.0) as resp:
+            with open_inference(req, timeout=4.0, model=model) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
             return json.loads(_strip_json_fences(payload["choices"][0]["message"]["content"]))
 

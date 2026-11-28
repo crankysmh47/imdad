@@ -8,10 +8,10 @@ Run `python run.py` and open the printed URL. Choose **Run the 60-second demo**.
 
 ## Live backend
 
-1. Open **Civilian**, expand **Try the Faizabad training scenario** and choose **Fill Faizabad scenario** to place the training pin. Switch to **Talk to rescue**. Sign in as dispatcher `rawalpindi` and open the ticket in a separate tab.
-2. Hold **Hold to speak Urdu**, say “فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔” and release. On the desk, check the Urdu transcript and evidence, confirm the scene and dispatch the ambulance. Open the live ticket in the caller tab.
+1. Open **Civilian** and tap **Record voice report**. Say “فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔” Tap **Stop and send** to open the ticket. You can also place a pin before recording.
+2. Sign in on another tab as dispatcher `rawalpindi` and open the new case. Check the Urdu transcript and evidence, confirm the scene and dispatch an ambulance. To correct the report, select a source turn under **Correct report and read back**, enter the correction and the Urdu wording, and send it to the caller for confirmation.
 3. Open **Crew**, sign in with the assigned unit ID and acknowledge and depart. Check that the caller sees **En route** and that the simulated WhatsApp link opens the same status in a fresh tab.
-4. On the caller ticket, hold the voice control and say “اب گاڑی میں آگ لگ گئی ہے۔” Release, select **Review new info** at the desk and approve the fire unit. Confirm the two assignments and then clear both crews.
+4. At the desk, select **Join caller conversation**. On the caller ticket, join and hold the voice control. Say “اب گاڑی میں آگ لگ گئی ہے۔” Release, select **Review new info** at the desk and approve the fire unit. Confirm the two assignments and then clear both crews.
 
 ## Browser checks
 
@@ -22,4 +22,5 @@ With the fixture running, install Playwright and use an installed Chrome to run 
 ```powershell
 python -m pip install playwright
 python web/tests/browser_voice.py --base http://127.0.0.1:8000
+python web/tests/browser_intake.py --base http://127.0.0.1:8000
 ```

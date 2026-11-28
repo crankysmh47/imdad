@@ -33,13 +33,13 @@ export function liveLocation({ getTarget, onState, onPoint, onError }) {
 
   async function publish(current) {
     const target = getTarget();
-    if (!target || !fix || pending || current !== version) return;
-    pending = api.shareLocation(target.path, target.token, fix.point).then(
+    if (document.hidden || !target || !fix || pending || current !== version) return;
+    pending = api.shareLocation(target.path, target.token, fix.point, { captured_at: fix.at, accuracy: fix.accuracy }).then(
       () => {
         if (current === version) setState("live");
       },
-      () => {
-        if (current === version) setState("paused");
+      (error) => {
+        if (current === version) { setState("paused"); if (error.status === 409) onError(error.detail || error.message); }
       },
     );
     const write = pending;
@@ -53,10 +53,10 @@ export function liveLocation({ getTarget, onState, onPoint, onError }) {
     const current = ++version;
     setState("waiting");
     const received = (pos) => {
-      if (current !== version || Date.now() - pos.timestamp > 15000) return;
+      if (current !== version || document.hidden || Date.now() - pos.timestamp > 15000 || (fix && pos.timestamp < fix.at)) return;
       const point = [pos.coords.longitude, pos.coords.latitude];
       const first = !fix;
-      fix = { point, at: pos.timestamp };
+      fix = { point, at: pos.timestamp, accuracy: pos.coords.accuracy };
       onPoint?.(point);
       if (!getTarget()) setState("ready");
       else if (first) void publish(current);

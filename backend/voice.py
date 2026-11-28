@@ -14,9 +14,11 @@ from urllib.request import Request, urlopen
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from backend.assess import assess_turns
+from backend.groq_io import open_inference
 from backend.config import PROVIDER_USER_AGENT, resolve_asr_mode
 from backend.db import add_turn_tx, db_conn, identity_from_token, pick_case_row
 
+TALKING_DISPATCHERS: set[str] = set()
 PEERS: dict[tuple[str, str], WebSocket] = {}
 
 STUB_CRASH = "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔"
@@ -93,7 +95,7 @@ def warmup_asr() -> bool:
 
 def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial: bool = False) -> str:
     """Transcribe 16 kHz 16-bit LE mono PCM using the configured Urdu ASR provider."""
-    if not pcm_bytes:
+    if not pcm_bytes or (os.getenv("NIDA_ASR_STUB_SCRIPTED") != "1" and not any(pcm_bytes)):
         return ""
     provider, base_url, model_name, api_key = resolve_asr_mode()
 
@@ -116,7 +118,7 @@ def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial
             },
             method="POST",
         )
-        with urlopen(req, timeout=8.0) as resp:
+        with open_inference(req, timeout=8.0, model=model_name, speech=True, partial=fast_partial) as resp:
             return json.loads(resp.read().decode("utf-8")).get("text", "").strip()
 
     if provider == "google" and api_key:
@@ -158,7 +160,7 @@ def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial
             )
             return " ".join(s.text.strip() for s in segs).strip()
 
-    if os.getenv("NIDA_ASR_STUB_SCRIPTED") == "1" or len(pcm_bytes) > 3200:
+    if os.getenv("NIDA_ASR_STUB_SCRIPTED") == "1":
         return STUB_CRASH if prior_turn_count == 0 else STUB_FIRE
     return ""
 
@@ -216,7 +218,7 @@ async def handle_voice(ws: WebSocket) -> None:
 
         while True:
             message = await ws.receive()
-            if message["type"] == "websocket.disconnect":
+            if message["type"] == "websocket.disconnect" or PEERS.get(connection) is not ws:
                 break
             peer = PEERS.get((case_id, other))
 
@@ -229,7 +231,7 @@ async def handle_voice(ws: WebSocket) -> None:
                         await peer.send_bytes(chunk)
                     if (
                         role == "caller"
-                        and len(pcm_buffer) - last_partial_bytes >= 24000
+                        and len(pcm_buffer) - last_partial_bytes >= 56000
                         and (partial_task is None or partial_task.done())
                     ):
                         provider, _, _, _ = resolve_asr_mode()
@@ -243,7 +245,14 @@ async def handle_voice(ws: WebSocket) -> None:
                 continue
             control = json.loads(raw_text)
             cmd = control.get("type")
-            if cmd == "turn_start":
+            if role == "dispatcher" and cmd in ("join_conversation", "leave_conversation"):
+                if cmd == "join_conversation":
+                    TALKING_DISPATCHERS.add(case_id)
+                else:
+                    TALKING_DISPATCHERS.discard(case_id)
+                    active = False
+                    pcm_buffer.clear()
+            elif cmd == "turn_start":
                 active = True
                 pcm_buffer.clear()
                 last_partial_bytes = 0
@@ -321,3 +330,5 @@ async def handle_voice(ws: WebSocket) -> None:
             partial_task.cancel()
         if connection is not None and PEERS.get(connection) is ws:
             PEERS.pop(connection, None)
+            if connection[1] == "dispatcher":
+                TALKING_DISPATCHERS.discard(connection[0])

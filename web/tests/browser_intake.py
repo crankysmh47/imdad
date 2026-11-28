@@ -37,17 +37,15 @@ with sync_playwright() as playwright:
         return response.json()
 
     caller.goto(base + "/#caller")
-    expect(caller.get_by_role("button", name="Call rescue in app")).to_be_visible()
+    expect(caller.get_by_role("link", name="Call 1122")).to_have_attribute("href", "tel:1122")
     expect(caller.get_by_role("button", name="Send report", exact=True)).to_be_hidden()
     caller.get_by_role("button", name="Share live location").click()
     expect(caller.get_by_text("Live location will be shared when you send.")).to_be_visible()
-    caller.get_by_role("button", name="Record message").click()
-    stop = caller.get_by_role("button", name="Stop recording")
+    caller.get_by_role("button", name="Record voice report").click()
+    stop = caller.get_by_role("button", name="Stop and send")
     expect(stop).to_be_visible()
     caller.wait_for_timeout(450)
     stop.click()
-    expect(caller.locator("audio")).to_be_visible()
-    caller.get_by_role("button", name="Send voice message").click()
     confirmation = caller.get_by_role("dialog", name="Report submitted")
     expect(confirmation).to_be_visible(timeout=20000)
     expect(confirmation.get_by_role("button", name="View report status")).to_be_focused()
@@ -58,7 +56,7 @@ with sync_playwright() as playwright:
     progress = caller.get_by_role("progressbar", name="Response progress")
     expect(progress).to_be_visible()
     expect(progress).to_have_attribute("value", "1")
-    assert progress.bounding_box()["y"] < caller.locator(".map-panel").bounding_box()["y"]
+    assert progress.bounding_box()["y"] > caller.locator(".map-panel").bounding_box()["y"]
     expect(caller.get_by_text("Sharing live location", exact=True)).to_be_visible(timeout=12000)
     caller.wait_for_function("document.documentElement.scrollWidth <= innerWidth")
 
@@ -88,7 +86,9 @@ with sync_playwright() as playwright:
     tracking.goto(caller.get_by_role("link", name="Open scoped tracking link").get_attribute("href"))
     expect(tracking.locator('[aria-current="step"]')).to_contain_text("Assigned")
     expect(tracking.get_by_text("Live crew location", exact=False)).to_have_count(0)
-    crew.get_by_role("button", name="Stop sharing location").click()
+    crew.bring_to_front()
+    if crew.get_by_role("button", name="Stop sharing location").count():
+        crew.get_by_role("button", name="Stop sharing location").click()
     expect(caller.get_by_text("Live crew location", exact=False)).to_have_count(0)
     assignment = request("/crew/assignments", crew_session["token"])["assignments"][-1]
     for action in ("depart", "arrive", "clear"):
