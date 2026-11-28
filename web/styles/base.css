@@ -482,21 +482,21 @@ html[dir="rtl"] .section-heading {
 .radio-chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .radio-chip {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 12px;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 9px;
   background: var(--bg-field);
   border: 1px solid var(--line);
   color: var(--ink-0);
   font-family: var(--font-sans);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -504,7 +504,7 @@ html[dir="rtl"] .section-heading {
 .radio-chip::after {
   content: "";
   position: absolute;
-  inset: -4px 0;
+  inset: -6px 0;
 }
 
 .radio-chip-ring {

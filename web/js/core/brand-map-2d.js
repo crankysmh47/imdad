@@ -118,6 +118,10 @@ export function initBrandLeafletMap(
     ...(maxBounds ? { maxBounds } : {}),
   });
 
+  if (attributionControl && map.attributionControl) {
+    map.attributionControl.setPrefix(false);
+  }
+
   if (scaleControl) {
     L.control.scale({ imperial: false, metric: true, position: "bottomleft" }).addTo(map);
   }
@@ -154,6 +158,7 @@ export function initBrandLeafletMap(
           const glLayer = L.maplibreGL({
             style: fetchedStyleJson,
             interactive: false,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> &middot; <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>',
           });
           // Guard leaflet-maplibre-gl _update against detached map panes during route transitions
           const origUpdate = glLayer._update?.bind(glLayer);
