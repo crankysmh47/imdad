@@ -29,6 +29,7 @@ export function createAudioCapture() {
   let scriptNode = null;
   let silentGain = null;
   let active = false;
+  let muted = false;
   let generation = 0;
 
   async function start(onPcmChunk) {
@@ -98,7 +99,7 @@ export function createAudioCapture() {
           channelCount: 1,
         });
         workletNode.port.onmessage = (evt) => {
-          if (!active) return;
+          if (!active || muted) return;
           const samples = evt.data;
           if (samples && samples.length) {
             const pcm = float32ToPcm16k(samples, sampleRate);
@@ -118,9 +119,9 @@ export function createAudioCapture() {
     }
 
     if (!usedWorklet && typeof ctx.createScriptProcessor === "function") {
-      scriptNode = ctx.createScriptProcessor(2048, 1, 1);
+      scriptNode = ctx.createScriptProcessor(1024, 1, 1);
       scriptNode.onaudioprocess = (evt) => {
-        if (!active) return;
+        if (!active || muted) return;
         const input = evt.inputBuffer.getChannelData(0);
         const pcm = float32ToPcm16k(input, sampleRate);
         if (pcm.byteLength > 0 && pcm.byteLength % 2 === 0) {
@@ -137,12 +138,14 @@ export function createAudioCapture() {
       throw Object.assign(new Error("No microphone capture processor is available."), { code: "unsupported" });
     }
     active = true;
+    muted = false;
     return { analyser, sampleRate };
   }
 
   function stop() {
     generation++;
     active = false;
+    muted = false;
     if (workletNode) {
       try {
         workletNode.port.onmessage = null;
@@ -205,6 +208,8 @@ export function createAudioCapture() {
   return {
     start,
     stop,
+    setMuted: (value) => { muted = Boolean(value); },
+    isMuted: () => muted,
     getAnalyser: () => analyser,
     isActive: () => active,
   };

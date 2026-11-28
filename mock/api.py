@@ -643,6 +643,8 @@ async def voice(ws: WebSocket):
                             media.setdefault(case["case_id"], {})["voice", str(turn["seq"])] = _pcm16_to_wav_bytes(recorded)
                         await ws.send_json({"type": "turn_saved"})
                     await relay_voice(peer, {"type": "final", "turn": turn})
+                    if case["assessment"]:
+                        await relay_voice(peer, {"type": "case_updated", "revision": case["assessment"]["revision"]})
     except (WebSocketDisconnect, RuntimeError):
         pass
     except (HTTPException, TypeError, ValueError, AttributeError) as error:

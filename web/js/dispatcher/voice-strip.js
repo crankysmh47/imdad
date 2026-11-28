@@ -59,28 +59,40 @@ export function createVoiceStrip({
   let socketStatus = "closed";
   let callWaiting = false;
   let talking = false;
+  let micMuted = false;
+  let startingMic = false;
   let press = null;
 
   function stopTalking() {
     press = null;
+    startingMic = false;
     capture.stop();
     if (talking) wsClient.sendTurnEnd();
     talking = false;
+    micMuted = false;
+    syncConversation();
   }
 
-  async function startTalking() {
-    if (press || !joined || !wsClient.isReady()) return;
+  async function startLiveMic() {
+    if (talking || startingMic || !joined || !wsClient.isReady() || micMuted) return;
+    startingMic = true;
     const attempt = {};
     press = attempt;
     try {
-      await capture.start((pcm) => { if (talking) wsClient.sendPcm(pcm); });
-      if (press !== attempt) return;
+      await capture.start((pcm) => { if (talking && !capture.isMuted()) wsClient.sendPcm(pcm); });
+      if (press !== attempt || !joined || destroyed) {
+        capture.stop();
+        return;
+      }
       talking = wsClient.sendTurnStart();
-      if (!talking) stopTalking();
+      if (!talking) capture.stop();
     } catch (error) {
-      if (press !== attempt) return;
-      stopTalking();
+      if (press !== attempt || destroyed) return;
+      capture.stop();
       setError("mic", error.message || t("voiceErrDenied"));
+    } finally {
+      startingMic = false;
+      if (!destroyed) syncConversation();
     }
   }
 
@@ -96,10 +108,15 @@ export function createVoiceStrip({
     onConversation: (connected) => {
       joined = connected;
       wantsConversation = connected;
-      if (!connected && !hasDemoCaller) {
-        wsClient.disconnect();
-        socketBound = false;
-        socketStatus = "closed";
+      if (!connected) {
+        stopTalking();
+        if (!hasDemoCaller) {
+          wsClient.disconnect();
+          socketBound = false;
+          socketStatus = "closed";
+        }
+      } else {
+        void startLiveMic();
       }
       syncConversation();
     },
@@ -119,9 +136,13 @@ export function createVoiceStrip({
       renderTranscript(Boolean(finalText));
       onFinalTurn(turn);
     },
+    onCaseUpdated: () => {
+      if (destroyed) return;
+      onFinalTurn(null);
+    },
     onAudio: (pcmBuffer) => {
       if (destroyed) return;
-      if (joined && !talking) playback.enqueuePcm(pcmBuffer);
+      if (joined) playback.enqueuePcm(pcmBuffer);
     },
     onError: (detail) => {
       if (destroyed) return;
@@ -150,6 +171,15 @@ export function createVoiceStrip({
     wsClient.connect({ caseId: activeCaseId, token: activeToken });
   }
 
+  function ensureJoined() {
+    if (!activeCaseId || !activeToken) return;
+    playback.unlock();
+    wantsConversation = true;
+    if (!socketBound) connectCaseVoice();
+    else if (!joined && !wsClient.sendConversation(true)) wsClient.retry();
+    syncConversation();
+  }
+
   const joinButton = el("button", { type: "button", className: "btn btn-compact", onClick: () => {
     playback.unlock();
     wantsConversation = !joined;
@@ -158,19 +188,38 @@ export function createVoiceStrip({
     else if (!wsClient.sendConversation(wantsConversation)) wsClient.retry();
     syncConversation();
   } }, t("joinConversation"));
-  const talkButton = el("button", { type: "button", className: "btn btn-green btn-compact", style: "touch-action:none",
-    onPointerdown: (evt) => { if (evt.button === 0) { evt.currentTarget.setPointerCapture(evt.pointerId); void startTalking(); } },
-    onPointerup: stopTalking, onPointercancel: stopTalking, onLostpointercapture: stopTalking, onBlur: stopTalking,
-    onKeydown: (evt) => { if (["Enter", " "].includes(evt.key)) { evt.preventDefault(); if (!evt.repeat) void startTalking(); } },
-    onKeyup: (evt) => { if (["Enter", " "].includes(evt.key)) stopTalking(); },
-  }, t("voiceHold"));
-  const conversationControls = el("div", { className: "crew-actions voice-conversation" }, joinButton, talkButton);
+  const muteButton = el("button", {
+    type: "button",
+    className: "btn btn-green btn-compact",
+    "aria-pressed": "false",
+    onClick: () => {
+      if (!joined) return;
+      micMuted = !micMuted;
+      if (micMuted) {
+        capture.setMuted(true);
+        if (talking) wsClient.sendTurnEnd();
+        talking = false;
+      } else {
+        capture.setMuted(false);
+        if (capture.isActive()) {
+          talking = wsClient.sendTurnStart();
+        } else {
+          void startLiveMic();
+        }
+      }
+      syncConversation();
+    },
+  }, t("voiceMute"));
+  const conversationControls = el("div", { className: "crew-actions voice-conversation" }, joinButton, muteButton);
   function syncConversation() {
     conversationControls.classList.toggle("hidden", !activeCaseId);
     root.dataset.joined = String(joined);
     joinButton.dataset.waiting = String(callWaiting && !joined && wsClient.isReady());
-    talkButton.classList.toggle("hidden", !joined);
-    talkButton.disabled = !wsClient.isReady() || !wantsConversation;
+    muteButton.classList.toggle("hidden", !joined);
+    muteButton.disabled = !wsClient.isReady() || !wantsConversation;
+    muteButton.className = micMuted ? "btn btn-amber btn-compact" : "btn btn-green btn-compact";
+    muteButton.setAttribute("aria-pressed", String(micMuted));
+    muteButton.textContent = t(micMuted ? "voiceUnmute" : "voiceMute");
     const answering = wantsConversation && !joined && (wsClient.isReady() || socketStatus === "connecting");
     joinButton.disabled = answering;
     joinButton.textContent = t(joined ? "voiceLeave" : answering ? "voiceConnecting" : wantsConversation ? "voiceRetry" :
@@ -442,9 +491,7 @@ export function createVoiceStrip({
     transcriptBox.appendChild(line);
   }
 
-  const onVisibility = () => {
-    if (document.hidden) stopTalking();
-  };
+  const onVisibility = () => {};
   document.addEventListener("visibilitychange", onVisibility);
 
   syncConversation();
@@ -453,6 +500,7 @@ export function createVoiceStrip({
 
   return {
     element: root,
+    ensureJoined,
 
     bindCase({ caseId, token, latestCallerTurnText = "", latestRecordingId: recordingId = null, waiting = false, hasDemoCallerToken = false }) {
       const changed = caseId !== activeCaseId || token !== activeToken;

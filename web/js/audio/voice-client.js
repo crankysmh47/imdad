@@ -20,6 +20,7 @@ export function createVoiceClient({
   onReady = () => {},
   onPartial = () => {},
   onFinal = () => {},
+  onCaseUpdated = () => {},
   onAudio = () => {},
   onConversation = () => {},
   onError = () => {},
@@ -107,6 +108,8 @@ export function createVoiceClient({
         onPartial(msg.text || "");
       } else if (msg.type === "final") {
         onFinal(msg.turn || null);
+      } else if (msg.type === "case_updated") {
+        onCaseUpdated(msg);
       } else if (msg.type === "error") {
         onError(msg.detail || "Voice error");
       }

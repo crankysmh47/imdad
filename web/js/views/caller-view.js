@@ -82,6 +82,8 @@ export function mountCallerView(container, routeInfo = {}) {
   let trackerKey = "";
   let voiceConnected = false;
   let voiceListening = false;
+  let callerMuted = false;
+  let userLeftCall = false;
   let voiceStatusMsg = "";
   let voiceTimerStart = null;
   let voiceTimerInterval = null;
@@ -103,10 +105,13 @@ export function mountCallerView(container, routeInfo = {}) {
     onReady: () => {
       voiceConnected = true;
       completeVoiceConnect?.();
+      if (!destroyed && activeCaseView?.dispatcher_joined && !callerMuted) {
+        void startCallerLiveMic();
+      }
       if (!destroyed) syncVoiceInlineUi();
     },
     onAudio: (buf) => {
-      if (!capture.isActive()) playback.enqueuePcm(buf);
+      playback.enqueuePcm(buf);
     },
     onError: (detail) => {
       voiceStatusMsg = detail || t("voiceErrSocket");
@@ -327,37 +332,31 @@ export function mountCallerView(container, routeInfo = {}) {
     return sess;
   }
 
-  async function startCallerPtt(press, timerEl) {
+  async function startCallerLiveMic() {
+    if (voiceListening || startingVoice || callerMuted || destroyed) return;
+    const cv = activeCaseView;
+    if (!voiceConnected || !cv?.dispatcher_joined || ["closed", "referred"].includes(cv.status)) return;
     startingVoice = true;
     try {
-      await ensureCallerVoiceSocket();
-      if (destroyed || voicePress !== press) return;
-      playback.stopPlayback();
+      playback.unlock();
       await capture.start((pcmBuf) => {
-        if (voiceListening) voiceClient.sendPcm(pcmBuf);
+        if (voiceListening && !capture.isMuted()) voiceClient.sendPcm(pcmBuf);
       });
-      if (destroyed || voicePress !== press) {
+      if (destroyed || !voiceConnected) {
         capture.stop();
         return;
       }
       if (!voiceClient.sendTurnStart()) {
         capture.stop();
-        throw new Error(t("voiceErrSocket"));
+        return;
       }
       voiceListening = true;
-      voiceTimerStart = new Date().toISOString();
-      voiceStatusMsg = t("voiceMsgRecording");
-      if (timerEl) timerEl.textContent = "00:00";
-      voiceTimerInterval = setInterval(() => {
-        const indicator = voiceUiMount?.querySelector("[data-voice-timer]");
-        if (indicator && voiceTimerStart) indicator.textContent = formatElapsed(voiceTimerStart);
-      }, 400);
-      voiceLimit = setTimeout(stopCallerPtt, 59000);
+      callerMuted = false;
+      voiceStatusMsg = t("voiceLiveCallHint");
       syncVoiceInlineUi();
     } catch (err) {
-      if (destroyed || voicePress !== press) return;
+      if (destroyed) return;
       capture.stop();
-      voicePress = null;
       const code = err?.code;
       voiceStatusMsg = code === "no_device" ? t("voiceErrNoDevice") : code === "unsupported" ? t("voiceErrUnsupported") : code === "denied" ? t("voiceErrDenied") : err.message;
       pushToast({ message: voiceStatusMsg, tone: "rust" });
@@ -369,15 +368,14 @@ export function mountCallerView(container, routeInfo = {}) {
 
   function stopCallerPtt() {
     voicePress = null;
-    if (!voiceListening) return;
+    startingVoice = false;
     capture.stop();
     clearTimeout(voiceLimit);
-    const sent = voiceClient.sendTurnEnd();
+    if (voiceListening) voiceClient.sendTurnEnd();
     voiceListening = false;
+    callerMuted = false;
     stopVoiceTimer();
-    if (sent) voiceTurnsSent += 1;
-    voiceStatusMsg = t(sent ? "voiceMsgReady" : "voiceErrSocket");
-    syncVoiceInlineUi();
+    if (!destroyed) syncVoiceInlineUi();
   }
 
   function pressVoice(event, timerEl = null) {
@@ -385,24 +383,12 @@ export function mountCallerView(container, routeInfo = {}) {
     if (voicePress || startingVoice) return;
     const press = { key: event.code, pointer: event.pointerId };
     voicePress = press;
-    void startCallerPtt(press, timerEl);
+    void startCallerLiveMic();
   }
 
   const releaseOptions = { signal: voiceEvents.signal };
-  for (const event of ["pointerup", "pointercancel"]) {
-    window.addEventListener(event, (e) => {
-      if (voicePress && e.pointerId === voicePress.pointer) stopCallerPtt();
-    }, releaseOptions);
-  }
-  window.addEventListener("keyup", (e) => {
-    if (voicePress && e.code === voicePress.key) stopCallerPtt();
-  }, releaseOptions);
-  window.addEventListener("blur", stopCallerPtt, releaseOptions);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      stopCallerPtt();
-      if (noteRecording) stopNote();
-    }
+    if (document.hidden && noteRecording) stopNote();
   }, releaseOptions);
 
   const voiceHoldEvents = (timerEl = null) => ({
@@ -992,8 +978,15 @@ export function mountCallerView(container, routeInfo = {}) {
       activeCaseView = data;
       if (data.assignments?.length || ["closed", "referred"].includes(data.status)) pendingPin = null;
       if (["closed", "referred"].includes(data.status) && gps.enabled) gps.stop(false);
+      if (data.dispatcher_joined && !["closed", "referred"].includes(data.status) && !sess.isTracking) {
+        if (!voiceConnected && !userLeftCall) joinCallerVoice(sess);
+        else if (voiceConnected && !voiceListening && !startingVoice && !callerMuted) void startCallerLiveMic();
+      } else if (voiceListening) {
+        stopCallerPtt();
+      }
       updateTrackerSummary(data);
-      if (!focused && trackerMountEl?.querySelector("audio:not(.hidden)")?.paused !== false) {
+      const shouldRender = !focused && trackerMountEl?.querySelector("audio:not(.hidden)")?.paused !== false;
+      if (shouldRender && trackerControlsKey !== nextKey) {
         trackerControlsKey = nextKey;
         renderTrackerSection();
       }
@@ -1140,15 +1133,22 @@ export function mountCallerView(container, routeInfo = {}) {
             "div",
             { className: "notice notice-amber", role: "alert" },
             el("span", {}, t("voiceReconnectAlert")),
-            cv.dispatcher_joined ? el(
-              "button",
-              {
-                type: "button",
-                className: "btn btn-compact btn-amber",
-                onClick: () => joinCallerVoice(sess),
-              },
-              t("voiceRejoin")
-            ) : null
+            !sess?.isTracking && !["closed", "referred"].includes(cv.status)
+              ? el(
+                  "button",
+                  {
+                    type: "button",
+                    className: "btn btn-compact btn-amber",
+                    onClick: (event) => {
+                      userLeftCall = false;
+                      callerMuted = false;
+                      if (cv.dispatcher_joined) joinCallerVoice(sess);
+                      else void requestLiveCall(event.currentTarget);
+                    },
+                  },
+                  t("voiceRejoin")
+                )
+              : null
           )
         : null,
       el(
@@ -1335,20 +1335,36 @@ export function mountCallerView(container, routeInfo = {}) {
       const callStatus = !cv.dispatcher_joined
         ? cv.call_waiting
           ? el("span", { className: "field-hint", role: "status" }, t("dispatcherCallWaiting"))
-          : el("div", { className: "field" }, el("span", {className: "field-hint"}, t("dispatcherUnavailable")), el("button", { type: "button", className: "btn btn-compact", onClick: (event) => requestLiveCall(event.currentTarget) }, t("directCall")))
+          : el("div", { className: "field" }, el("span", {className: "field-hint"}, t("dispatcherUnavailable")), el("button", { type: "button", className: "btn btn-compact", onClick: (event) => { userLeftCall = false; void requestLiveCall(event.currentTarget); } }, t("directCall")))
         : !voiceConnected
-          ? el("button", { type: "button", className: "btn btn-compact", onClick: () => joinCallerVoice(sess) }, t("voiceJoin"))
-          : el("button", { type: "button", className: "underlined-action", onClick: () => voiceClient.disconnect() }, t("voiceLeave"));
-      const pttBtn = el(
+          ? el("button", { type: "button", className: "btn btn-compact", onClick: () => { userLeftCall = false; callerMuted = false; joinCallerVoice(sess); } }, t("voiceJoin"))
+          : el("button", { type: "button", className: "underlined-action", onClick: () => { userLeftCall = true; stopCallerPtt(); voiceClient.disconnect(); } }, t("voiceLeave"));
+      const muteBtn = el(
         "button",
         {
           type: "button",
-          className: voiceListening ? "btn btn-rust" : "btn btn-green",
-          style: "touch-action:none;",
+          className: callerMuted ? "btn btn-amber" : "btn btn-green",
+          "aria-pressed": String(callerMuted),
           disabled: !voiceConnected || !cv.dispatcher_joined,
-          ...voiceHoldEvents(),
+          onClick: () => {
+            if (!voiceConnected || !cv.dispatcher_joined) return;
+            callerMuted = !callerMuted;
+            if (callerMuted) {
+              capture.setMuted(true);
+              if (voiceListening) voiceClient.sendTurnEnd();
+              voiceListening = false;
+            } else {
+              capture.setMuted(false);
+              if (capture.isActive()) {
+                voiceListening = voiceClient.sendTurnStart();
+              } else {
+                void startCallerLiveMic();
+              }
+            }
+            syncVoiceInlineUi();
+          },
         },
-        voiceListening ? t("voiceListening") : t("voiceHold")
+        t(callerMuted ? "voiceUnmute" : "voiceMute")
       );
       trackerMountEl.appendChild(
         el(
@@ -1358,7 +1374,8 @@ export function mountCallerView(container, routeInfo = {}) {
             el("strong", { style: "font-size:0.875rem;" }, t("voiceCallerTitle")),
             callStatus
           ),
-          cv.dispatcher_joined ? pttBtn : null,
+          cv.dispatcher_joined ? el("p", { className: "field-hint", role: "status", style: "margin:0;" }, voiceStatusMsg || t("voiceLiveCallHint")) : null,
+          cv.dispatcher_joined ? muteBtn : null,
           callAttachment?.failed ? el("button", {
             type: "button", className: "underlined-action", onClick: () => attachCallRecording(sess),
           }, t("retryCallRecording")) : null,
@@ -1481,6 +1498,7 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   function joinCallerVoice(sess) {
+    userLeftCall = false;
     playback.unlock();
     voiceClient.connect({ caseId: sess.case_id, token: sess.token });
   }

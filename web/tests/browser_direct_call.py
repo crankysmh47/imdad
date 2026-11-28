@@ -61,9 +61,9 @@ with sync_playwright() as playwright:
     expect(row).to_contain_text("Call waiting", timeout=20000)
     row.click()
     desk.get_by_role("button", name="Answer call", exact=True).click()
-    expect(caller.get_by_role("button", name="Hold to speak Urdu")).to_be_enabled(timeout=20000)
+    expect(caller.get_by_role("button", name="Mute mic")).to_be_enabled(timeout=20000)
     desk.get_by_role("button", name=return_area).click()
-    expect(caller.get_by_role("button", name="Hold to speak Urdu")).to_be_enabled()
+    expect(caller.get_by_role("button", name="Mute mic")).to_be_enabled()
     if args.while_recording:
         desk.get_by_role("button", name="Play caller recording", exact=True).click(timeout=20000)
         desk.wait_for_function("""() => {

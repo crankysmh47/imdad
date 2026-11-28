@@ -906,7 +906,10 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       },
       onOperatorDetails: (payload) => runCaseAction("operator_details", payload),
       onReviewNewInfo: () => runCaseAction("review_new_info"),
-      onRequestReconnect: () => runCaseAction("request_reconnect"),
+      onRequestReconnect: async () => {
+        voiceStrip?.ensureJoined?.();
+        await runCaseAction("request_reconnect");
+      },
       onLinkCase: (id) => runCaseAction("link_case", { witness_case_id: id }),
       onOpenCase: (id) => selectCase(id),
       onReplayLocating: () => {

@@ -6,7 +6,7 @@
 class PcmCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this._buffer = new Float32Array(2048);
+    this._buffer = new Float32Array(512);
     this._offset = 0;
   }
 

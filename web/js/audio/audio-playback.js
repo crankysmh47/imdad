@@ -44,7 +44,10 @@ export function createAudioPlayback({ onStateChange = () => {} } = {}) {
     src.connect(analyser);
 
     const now = ctx.currentTime;
-    const startAt = Math.max(now + 0.015, nextPlayTime);
+    if (nextPlayTime < now || nextPlayTime - now > 0.18) {
+      nextPlayTime = now + 0.012;
+    }
+    const startAt = Math.max(now + 0.008, nextPlayTime);
     nextPlayTime = startAt + audioBuffer.duration;
 
     activeSources.add(src);
