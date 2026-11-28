@@ -5,6 +5,7 @@
  */
 
 import { uuid } from "./utils.js";
+import { API_ORIGIN } from "../../api-origin.js";
 
 export class ApiError extends Error {
   constructor(message, { status = 0, detail = "", code = "NETWORK" } = {}) {
@@ -16,7 +17,7 @@ export class ApiError extends Error {
   }
 }
 
-export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis), basePath = "/api/v1", defaultTimeoutMs = 10000 } = {}) {
+export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis), basePath = `${API_ORIGIN}/api/v1`, defaultTimeoutMs = 10000 } = {}) {
   let navController = new AbortController();
 
   function abortPendingNavigation() {

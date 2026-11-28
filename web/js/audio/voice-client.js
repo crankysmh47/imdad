@@ -4,7 +4,14 @@
  * turn_start/binary PCM/turn_end framing, partial/final/error events, and capped backoff reconnect.
  */
 
+import { API_ORIGIN } from "../../api-origin.js";
+
 export function buildVoiceWsUrl(loc = window.location) {
+  if (API_ORIGIN) {
+    const url = new URL(`${API_ORIGIN}/api/v1/voice`, loc.href);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    return url.toString();
+  }
   const proto = loc.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${loc.host}/api/v1/voice`;
 }
