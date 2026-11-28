@@ -62,6 +62,7 @@ export function mountCallerView(container, routeInfo = {}) {
 
   // Voice / Tracker state
   let activeCaseView = null;
+  let trackerKey = "";
   let voiceConnected = false;
   let voiceListening = false;
   let voiceStatusMsg = "";
@@ -824,6 +825,7 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   function renderTrackerShell() {
+    trackerKey = "";
     voiceUiMount = null;
     teardownShellAndMap();
     clearNode(container);
@@ -899,6 +901,9 @@ export function mountCallerView(container, routeInfo = {}) {
     try {
       const { data } = await api.getCase(sess.case_id, sess.token);
       if (destroyed || callerSession() !== sess) return;
+      const nextKey = JSON.stringify(data);
+      if (trackerKey === nextKey) return;
+      trackerKey = nextKey;
       activeCaseView = data;
       if (data.assignments?.length || ["closed", "referred"].includes(data.status)) pendingPin = null;
       if (["closed", "referred"].includes(data.status) && gps.enabled) gps.stop(false);

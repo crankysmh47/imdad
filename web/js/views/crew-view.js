@@ -37,6 +37,7 @@ export function mountCrewView(container) {
   let actionBusy = false;
   let conflictMsg = "";
   let listMountEl = null;
+  let cardKey = "";
   let gpsAssignment, gpsStatus = "off";
   const gps = liveLocation({
     getTarget() {
@@ -158,6 +159,7 @@ export function mountCrewView(container) {
   }
 
   function renderInboxShell() {
+    cardKey = "";
     teardown();
     clearNode(container);
     const sess = getState().sessions.crew;
@@ -252,12 +254,17 @@ export function mountCrewView(container) {
       const { data } = await api.listCrewAssignments(sess.token);
       if (destroyed) return;
       assignments = data.assignments || [];
+      // A GPS heartbeat moves the marker without replacing assignment controls.
+      const nextCardKey = JSON.stringify(assignments.map(({ crew_gps, ...assignment }) => assignment));
       if (gpsAssignment && !assignments.some((a) => a.assignment_id === gpsAssignment &&
         ["acknowledged", "en_route", "arrived"].includes(a.status))) {
         gps.stop(false);
         gpsAssignment = null;
       }
-      renderAssignmentCards();
+      if (nextCardKey !== cardKey) {
+        cardKey = nextCardKey;
+        renderAssignmentCards();
+      }
       updateCrewMap();
     } catch (err) {
       if (destroyed || err?.code === "ABORTED") return;
