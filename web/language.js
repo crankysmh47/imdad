@@ -1,4 +1,24 @@
 const ur = {
+  Why: "وجہ",
+  "The caller reports a collision.":
+    "رپورٹ کرنے والے نے ٹریفک حادثے کی اطلاع دی ہے۔",
+  "The caller reports a collision with an injury.":
+    "رپورٹ کرنے والے نے ٹریفک حادثے اور ایک زخمی کی اطلاع دی ہے۔",
+  "The caller reports an active fire.":
+    "رپورٹ کرنے والے نے آگ لگنے کی اطلاع دی ہے۔",
+  "The caller reports an urgent medical need.":
+    "رپورٹ کرنے والے نے فوری طبی مدد کی ضرورت بتائی ہے۔",
+  "The caller reports someone is trapped.":
+    "رپورٹ کرنے والے نے کسی کے پھنسنے کی اطلاع دی ہے۔",
+  "The caller requests a referral.": "رپورٹ کرنے والا حوالگی چاہتا ہے۔",
+  "The report is marked for non-emergency review.":
+    "رپورٹ غیر ہنگامی جائزے کے لیے نشان زد ہے۔",
+  "The report needs more detail before review.":
+    "جائزے سے پہلے رپورٹ میں مزید تفصیل چاہیے۔",
+  "Start review": "جائزہ شروع کریں",
+  "An update is sending. Try again in a moment.":
+    "ایک اپ ڈیٹ بھیجی جا رہی ہے۔ کچھ دیر بعد دوبارہ کوشش کریں۔",
+  "Sending update": "اپ ڈیٹ بھیجی جا رہی ہے",
   "Rescue Team / Dispatcher": "ریسکیو ٹیم / ڈسپیچر",
   "Rescue Team / Crew": "ریسکیو ٹیم / عملہ",
   "Rawalpindi dispatch desk": "راولپنڈی ڈسپیچ ڈیسک",

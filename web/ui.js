@@ -103,7 +103,7 @@ export const mapBox = (title = "Incident map") =>
 
 export function coord(p) {
   return p
-    ? p[1].toFixed(4) + "° N, " + p[0].toFixed(4) + "° E"
+    ? "\u2066" + p[1].toFixed(4) + "° N, " + p[0].toFixed(4) + "° E\u2069"
     : "Awaiting scene pin";
 }
 
@@ -136,7 +136,16 @@ export function facts(obj) {
     Object.entries(obj)
       .map(
         ([k, v]) =>
-          "<dt>" + display(k) + "</dt><dd>" + esc(v ?? "Unknown") + "</dd>",
+          "<dt>" +
+          display(k) +
+          "</dt><dd>" +
+          esc(
+            typeof v === "string" &&
+              ["reported", "denied", "unknown"].includes(v)
+              ? translate(label(v))
+              : (v ?? "Unknown"),
+          ) +
+          "</dd>",
       )
       .join("") +
     "</dl>"

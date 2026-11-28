@@ -510,7 +510,24 @@ function clock() {
 clock();
 setInterval(clock, 15000);
 setInterval(tickAges, 1000);
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => {
+  const next = location.hash.slice(1);
+  const publicView = [
+    "home",
+    "report",
+    "demo",
+    "privacy",
+    "terms",
+    "credits",
+  ].includes(next);
+  if (
+    publicView &&
+    document.startViewTransition &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    document.startViewTransition(route);
+  else route();
+});
 attachCommands(() => [
   { name: "Civilian", run: () => nav("report") },
   { name: "Rescue Team", run: () => nav("staff") },

@@ -830,10 +830,9 @@ body[data-theme="dark"] .leaflet-container button.ng-map-mode {
 }
 @media (min-width: 980px) and (max-width: 1150px) {
   .workstation {
-    grid-template-columns: minmax(
-        0,
-        min(var(--queue-width, 218px), 23%)
-      ) 8px minmax(0, 1fr) 8px minmax(0, min(var(--detail-width, 370px), 42%));
+    grid-template-columns:
+      minmax(0, min(var(--queue-width, 218px), 23%))
+      8px minmax(0, 1fr) 8px minmax(0, min(var(--detail-width, 370px), 42%));
   }
   .work-resizer {
     display: block;
@@ -901,4 +900,28 @@ body:not([data-mode]) .fixture-only {
   .pending-case > .cartography {
     visibility: hidden;
   }
+}
+.dispatch-voice #voice-last,
+.dispatch-voice #partial {
+  min-block-size: 2.6rem;
+}
+@media (max-width: 740px) {
+  .workstation #case-rows,
+  .workstation .queue-skeleton {
+    block-size: 168px;
+  }
+  .dispatch-voice #voice-last,
+  .dispatch-voice #partial {
+    min-block-size: 3.65rem;
+  }
+  html[lang="ur"] .dispatch-voice #voice-last,
+  html[lang="ur"] .dispatch-voice #partial {
+    min-block-size: 5.2rem;
+  }
+}
+::view-transition-old(root) {
+  animation-duration: var(--duration-fast);
+}
+::view-transition-new(root) {
+  animation-duration: var(--duration-base);
 }

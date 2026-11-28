@@ -91,6 +91,25 @@ export function queue({
   );
 }
 
+const explanations = {
+  fixture_crash: "The caller reports a collision.",
+  fixture_fire: "The caller reports an active fire.",
+  crash_with_injury: "The caller reports a collision with an injury.",
+  reported_collision: "The caller reports a collision.",
+  medical_emergency: "The caller reports an urgent medical need.",
+  active_fire: "The caller reports an active fire.",
+  reported_entrapment: "The caller reports someone is trapped.",
+  explicit_referral: "The caller requests a referral.",
+  explicit_non_emergency: "The report is marked for non-emergency review.",
+  insufficient_detail: "The report needs more detail before review.",
+};
+const fixtureTranslation = new Map([
+  [
+    "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔",
+    "A car and a motorcycle collided near Faizabad Bridge. One person is injured.",
+  ],
+  ["اب گاڑی میں آگ لگ گئی ہے۔", "The vehicle is now on fire."],
+]);
 function evidenceQuotes(evidence) {
   if (!evidence.length) return "";
   const preferred =
@@ -273,7 +292,13 @@ export function desk(
                 : "") +
               '</small><p dir="auto" lang="ur">' +
               esc(t.text) +
-              "</p></article>",
+              "</p>" +
+              (fixtureTranslation.has(t.text)
+                ? '<small lang="en" data-raw>Training translation · ' +
+                  esc(fixtureTranslation.get(t.text)) +
+                  "</small>"
+                : "") +
+              "</article>",
           )
           .join("") || "Awaiting a final caller report.";
       $("#assess").className = "";
@@ -293,7 +318,10 @@ export function desk(
                 : label(a.urgency),
             ...a.hazards,
             resources: a.resources.join(", ") || "None",
-            rules: a.rules.map(label).join(", ") || "None",
+            why:
+              a.rules
+                .map((rule) => explanations[rule] || label(rule))
+                .join(" ") || "Unknown",
           }) +
           evidenceQuotes(a.evidence)
         : "<p>Awaiting assessment. Manual dispatch is available after pin confirmation.</p>";
