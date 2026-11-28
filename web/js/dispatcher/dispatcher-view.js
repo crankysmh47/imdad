@@ -1,31 +1,29 @@
 /**
- * Main Dispatcher Dark Ops View (#dispatcher) orchestrating:
- * - Staff authentication & 401 session recovery
- * - Slim top bar (desk switch, mono clock, dispatcher ID, connection & latency, language, reduced motion, demo)
- * - Full-width themed voice strip
- * - Drag-resizable 3-pane desktop layout / tablet queue drawer / phone tabs
- * - Lazy-loaded 3D MapLibre map with automatic 2D Leaflet fallback & shared coordinate rulers
- * - Choreographed locating sequence driven by API data + verified local Twin Cities gazetteer
- * - 1-second polling, keyboard shortcuts (A, Up/Down, Escape), and complete resource teardown on unmount.
+ * Restored Dispatcher View (#dispatcher / "Rawalpindi dispatch desk") on light #F4F3EA ground:
+ * - Global topbar + breadcrumb/PKT clock + footer via shell.js
+ * - Compact sentence-case heading ("Rawalpindi dispatch desk") + Dispatcher/Crew switcher +
+ *   Rawalpindi/Islamabad switcher + "Sign out" underlined link + 2px dark rule
+ * - Deep-green voice strip (#163632) directly under page head
+ * - Resizable 3-pane workspace: Incoming reports table (left), Incident map 3D/2D panel (center),
+ *   thick-ruled Incident analysis & dispatch panel (right)
  */
 
-import { el, clearNode, formatClockUtcOrLocal, buildSimulatedRoute, uuid } from "../core/utils.js";
-import { icon } from "../core/icons.js";
+import { el, clearNode, buildSimulatedRoute, uuid } from "../core/utils.js";
 import { t, tStatus } from "../core/i18n.js";
 import { api } from "../core/api.js";
+import { navigate } from "../core/router.js";
 import {
   getState,
   subscribe,
   setSession,
   patchDispatcher,
   setCaseDetail,
-  updateLang,
-  toggleReducedMotion,
   setMapMode3d,
   getSavedPaneWidths,
   savePaneWidths,
   pushToast,
 } from "../core/store.js";
+import { renderShell } from "../views/shell.js";
 import { loadGazetteer, matchLocations, nearestLandmark } from "./gazetteer.js";
 import { createVoiceStrip } from "./voice-strip.js";
 import { createMapChrome } from "./map-rulers.js";
@@ -42,18 +40,17 @@ const FIXTURE_BUSY_MAP_UNITS = {
 };
 
 export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpenShortcuts = () => {} } = {}) {
-  document.documentElement.dataset.theme = "ops";
-
   let destroyed = false;
+  let shellHandle = null;
   let pollTimer = null;
-  let clockTimer = null;
+  let statusTimer = null;
   let gazetteerEntries = [];
   let mapEngine = null;
   let mapChrome = null;
   let voiceStrip = null;
   let queuePane = null;
   let analysisPane = null;
-  let mobileTab = "map";
+  let mobileTab = "queue";
   let drawerOpen = false;
   let lastLocatedKey = null;
   let lastLocatingTarget = null;
@@ -92,9 +89,9 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       clearInterval(pollTimer);
       pollTimer = null;
     }
-    if (clockTimer) {
-      clearInterval(clockTimer);
-      clockTimer = null;
+    if (statusTimer) {
+      clearInterval(statusTimer);
+      statusTimer = null;
     }
     if (voiceStrip) {
       voiceStrip.destroy();
@@ -108,8 +105,39 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       mapChrome.destroy();
       mapChrome = null;
     }
+    if (shellHandle) {
+      shellHandle.destroy();
+      shellHandle = null;
+    }
     queuePane = null;
     analysisPane = null;
+  }
+
+  function makeRoleSwitcher(activeRole = "dispatcher") {
+    return el(
+      "div",
+      { className: "seg-group seg-group-compact", style: "width:auto;", role: "group", "aria-label": "Rescue Team workspace" },
+      el(
+        "button",
+        {
+          type: "button",
+          className: "seg-btn",
+          "aria-pressed": activeRole === "dispatcher" ? "true" : "false",
+          onClick: () => navigate("dispatcher"),
+        },
+        t("subViewDispatcher")
+      ),
+      el(
+        "button",
+        {
+          type: "button",
+          className: "seg-btn",
+          "aria-pressed": activeRole === "crew" ? "true" : "false",
+          onClick: () => navigate("crew"),
+        },
+        t("subViewCrew")
+      )
+    );
   }
 
   function renderLoginScreen(errorMessage = "") {
@@ -117,21 +145,39 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     clearNode(container);
 
     const state = getState();
+    shellHandle = renderShell({
+      activeTab: "rescue",
+      breadcrumb: t("bcDispatcher"),
+      onLangChange: () => renderLoginScreen(errorMessage),
+      onMotionChange: () => renderLoginScreen(errorMessage),
+    });
+
     let deskVal = "rawalpindi";
     let passVal = state.health.mode === "fixture" ? "fixture" : "";
 
-    const deskSelect = el(
-      "select",
-      {
-        className: "select",
-        id: "ops-login-desk",
-        onChange: (e) => {
-          deskVal = e.target.value;
-        },
-      },
-      el("option", { value: "rawalpindi" }, `${t("deskRawalpindi")} (rawalpindi)`),
-      el("option", { value: "islamabad" }, `${t("deskIslamabad")} (islamabad)`)
+    const deskBtns = {};
+    const deskSeg = el(
+      "div",
+      { className: "seg-group", role: "group", "aria-label": t("deskIdLabel") },
+      ...["rawalpindi", "islamabad"].map((id) => {
+        const b = el(
+          "button",
+          {
+            type: "button",
+            className: "seg-btn",
+            "aria-pressed": deskVal === id ? "true" : "false",
+            onClick: () => {
+              deskVal = id;
+              Object.entries(deskBtns).forEach(([k, btn]) => btn.setAttribute("aria-pressed", k === id ? "true" : "false"));
+            },
+          },
+          id === "rawalpindi" ? t("deskRawalpindi") : t("deskIslamabad")
+        );
+        deskBtns[id] = b;
+        return b;
+      })
     );
+
     const passInput = el("input", {
       className: "input",
       id: "ops-login-pass",
@@ -143,13 +189,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       },
     });
     const errBox = el("div", { className: `notice notice-rust ${errorMessage ? "" : "hidden"}`, role: "alert" }, errorMessage);
-    const submitBtn = el("button", { type: "submit", className: "btn btn-primary", style: "width:100%;" }, t("signInBtn"));
+    const submitBtn = el("button", { type: "submit", className: "btn btn-amber", style: "width:100%;" }, t("signInBtn"));
 
     const form = el(
       "form",
       {
-        className: "ops-section",
-        style: "width:100%;max-width:420px;padding:24px;gap:14px;",
+        className: "login-panel",
         onSubmit: async (evt) => {
           evt.preventDefault();
           errBox.classList.add("hidden");
@@ -166,44 +211,29 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           }
         },
       },
-      el(
-        "div",
-        { style: "display:flex;align-items:center;gap:10px;" },
-        icon("logo", { size: 24 }),
-        el("h1", { className: "display-title", style: "margin:0;font-size:1.5rem;" }, t("staffLoginTitle"))
-      ),
-      el("p", { style: "margin:0;font-size:13px;color:var(--ink-1);" }, t("dispatcherLoginSub")),
+      el("h2", { className: "section-heading" }, t("staffLoginTitle")),
+      el("p", { className: "field-hint", style: "margin:0;" }, t("dispatcherLoginSub")),
       errBox,
-      el("label", { className: "field" }, el("span", { className: "field-label" }, t("deskIdLabel")), deskSelect),
+      el("div", { className: "field" }, el("span", { className: "field-label" }, t("deskLabel")), deskSeg),
       el("label", { className: "field" }, el("span", { className: "field-label" }, t("passcodeLabel")), passInput),
       submitBtn,
-      el("div", { className: "field-hint" }, t("fixtureHintDesk")),
-      el(
-        "div",
-        { style: "display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--line-subtle);" },
-        el("a", { href: "#", className: "btn btn-compact btn-ghost" }, "Home"),
-        el(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-compact btn-ghost",
-            onClick: () => {
-              updateLang(getState().lang === "en" ? "ur" : "en");
-              renderLoginScreen(errorMessage);
-            },
-          },
-          t("langToggle")
-        )
-      )
+      el("div", { className: "field-hint" }, t("fixtureHintDesk"))
     );
 
-    container.appendChild(
+    const pageHead = el(
+      "div",
+      { className: "rescue-head-row" },
       el(
         "div",
-        { style: "min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:var(--bg-0);" },
-        form
-      )
+        {},
+        el("h1", { className: "page-title page-title-compact" }, t("deskTitleRwp")),
+        el("p", { className: "page-subtitle" }, t("deskSubtitle"))
+      ),
+      makeRoleSwitcher("dispatcher")
     );
+
+    const main = el("main", { className: "page-container", id: "main-content", tabindex: "-1" }, pageHead, form);
+    container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
   }
 
   function getSelectedCase() {
@@ -241,7 +271,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       }
     }
 
-    // Build route: active assignment route takes priority, else simulated preview route to selected candidate
     let route = null;
     const latestActiveAssign = [...(caseView.assignments || [])].reverse().find((a) => a.status !== "declined" && a.status !== "cleared");
     const targetPin = caseView.pin || st.dispatcher.localPins[caseView.case_id] || lastLocatingTarget?.coords || null;
@@ -442,7 +471,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         lastPollAt: Date.now(),
       });
 
-      // Fetch missing or active case details (throttled to top 6 cases)
       const toFetch = new Set();
       if (st.dispatcher.selectedCaseId) toFetch.add(st.dispatcher.selectedCaseId);
       for (const c of cases.slice(0, 6)) {
@@ -517,7 +545,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       if (undoAction) {
         pushToast({
           message: `Case ${action}d.`,
-          tone: "safe",
           actionLabel: t("undoBtn"),
           onAction: () => runCaseAction(undoAction.action, undoAction.extra),
         });
@@ -529,7 +556,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     }
   }
 
-  async function initMapEngine(mapCanvasEl, stageEl) {
+  async function initMapEngine(mapCanvasEl) {
     if (mapEngine) {
       mapEngine.destroy();
       mapEngine = null;
@@ -603,7 +630,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     patchDispatcher({ localPins: nextLocal });
     renderSelectedCaseOnMap({ ripple: true });
     renderAnalysis();
-    pushToast({ message: t("manualPinNote"), tone: "amber" });
+    pushToast({ message: t("manualPinNote") });
   }
 
   async function renderWorkbench() {
@@ -617,6 +644,17 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       return;
     }
 
+    shellHandle = renderShell({
+      activeTab: "rescue",
+      breadcrumb: t("bcDispatcher"),
+      fluid: true,
+      onLangChange: () => renderWorkbench(),
+      onMotionChange: () => {
+        if (voiceStrip) voiceStrip.refreshPrefs();
+        renderWorkbench();
+      },
+    });
+
     if (!gazetteerEntries.length) {
       try {
         gazetteerEntries = await loadGazetteer();
@@ -626,14 +664,12 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     }
     if (destroyed) return;
 
-    // Top bar
-    const clockEl = el("span", { className: "ops-clock mono" }, formatClockUtcOrLocal());
     const connText = el("span", {}, t("connected"));
     const connLatency = el("span", { className: "mono" }, "");
     const connPill = el(
       "span",
-      { className: "ops-conn-pill", dataset: { status: "connected" } },
-      el("span", { className: "ops-conn-dot" }),
+      { className: "disp-conn-pill", dataset: { status: "connected" } },
+      el("span", { className: "disp-conn-dot" }),
       connText,
       connLatency
     );
@@ -659,66 +695,26 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     const deskSwitch = el(
       "div",
-      { className: "ops-desk-switch", role: "group", "aria-label": t("deskLabel") },
+      { className: "seg-group seg-group-compact", style: "width:auto;", role: "group", "aria-label": t("deskLabel") },
       el(
         "button",
-        { type: "button", className: "ops-desk-btn", "aria-pressed": session.desk === "rawalpindi" ? "true" : "false", onClick: () => switchDesk("rawalpindi") },
+        { type: "button", className: "seg-btn", "aria-pressed": session.desk === "rawalpindi" ? "true" : "false", onClick: () => switchDesk("rawalpindi") },
         t("deskRawalpindi")
       ),
       el(
         "button",
-        { type: "button", className: "ops-desk-btn", "aria-pressed": session.desk === "islamabad" ? "true" : "false", onClick: () => switchDesk("islamabad") },
+        { type: "button", className: "seg-btn", "aria-pressed": session.desk === "islamabad" ? "true" : "false", onClick: () => switchDesk("islamabad") },
         t("deskIslamabad")
       )
-    );
-
-    const drawerBtn = el(
-      "button",
-      {
-        type: "button",
-        className: "btn btn-compact btn-ghost ops-drawer-toggle",
-        "aria-label": t("queueTitle"),
-        onClick: () => {
-          drawerOpen = !drawerOpen;
-          if (queuePane) queuePane.setDrawerOpen(drawerOpen);
-        },
-      },
-      icon("menu", { size: 16 }),
-      t("queueTitle")
-    );
-
-    const motionBtn = el(
-      "button",
-      {
-        type: "button",
-        className: "btn btn-compact btn-ghost",
-        "aria-pressed": state.reducedMotion ? "true" : "false",
-        onClick: () => {
-          toggleReducedMotion();
-          const rm = getState().reducedMotion;
-          motionBtn.setAttribute("aria-pressed", rm ? "true" : "false");
-          motionBtn.textContent = rm ? t("reduceMotionOn") : t("reduceMotion");
-          if (voiceStrip) voiceStrip.refreshPrefs();
-        },
-      },
-      state.reducedMotion ? t("reduceMotionOn") : t("reduceMotion")
     );
 
     const runDemoAction = async () => {
       try {
         await runSixtySecondDemo({
-          onStepNotice: (msg) => pushToast({ message: msg, tone: "amber", durationMs: 3200 }),
-          onVoicePartial: (txt) => voiceStrip && voiceStrip.setExternalTranscript({ provisional: txt }),
-          onVoiceFinal: (turn) => {
-            if (voiceStrip) voiceStrip.setExternalTranscript({ provisional: "", final: turn?.text || "", animate: true });
-          },
+          onStepNotice: (msg) => pushToast({ message: msg, durationMs: 3200 }),
           onCaseReady: async (caseId) => {
             await pollOnce();
             await selectCase(caseId, { runLocating: true });
-          },
-          onUnitAssigned: (unitId) => {
-            activeAnimateRouteUnitId = unitId;
-            renderSelectedCaseOnMap({ ripple: true });
           },
         });
         await pollOnce();
@@ -727,46 +723,46 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       }
     };
 
-    const topbar = el(
-      "header",
-      { className: "ops-topbar" },
+    const drawerBtn = el(
+      "button",
+      {
+        type: "button",
+        className: "btn btn-compact disp-drawer-toggle",
+        onClick: () => {
+          drawerOpen = !drawerOpen;
+          if (queuePane) queuePane.setDrawerOpen(drawerOpen);
+        },
+      },
+      t("queueTitle")
+    );
+
+    const pageHead = el(
+      "div",
+      { className: "disp-page-head" },
       el(
         "div",
-        { className: "ops-topbar-group" },
-        drawerBtn,
-        el("a", { href: "#", className: "ops-brand" }, icon("logo", { size: 18 }), t("appName")),
-        deskSwitch,
-        el("span", { className: "chip chip-amber" }, state.health.mode === "fixture" ? t("modeFixture") : t("modeLive"))
+        {},
+        el("h1", { className: "page-title page-title-compact" }, session.desk === "islamabad" ? t("deskTitleIsb") : t("deskTitleRwp")),
+        el("p", { className: "page-subtitle" }, t("deskSubtitle"))
       ),
       el(
         "div",
-        { className: "ops-topbar-group" },
+        { className: "disp-head-controls" },
+        drawerBtn,
         connPill,
-        clockEl,
-        el("span", { className: "mono", style: "font-size:12px;color:var(--ink-1);" }, session.desk),
+        makeRoleSwitcher("dispatcher"),
+        deskSwitch,
         state.health.mode === "fixture"
-          ? el("button", { type: "button", className: "btn btn-compact btn-primary", onClick: runDemoAction }, icon("play", { size: 13 }), t("demoWalkthroughBtn"))
+          ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: runDemoAction }, t("demoWalkthroughBtn"))
           : null,
-        motionBtn,
+        el("button", { type: "button", className: "underlined-action", style: "font-size:0.875rem;", onClick: onOpenPalette }, t("commandPaletteBtn")),
+        el("button", { type: "button", className: "underlined-action", style: "font-size:0.875rem;", onClick: onOpenShortcuts }, t("shortcutsBtn")),
         el(
           "button",
           {
             type: "button",
-            className: "btn btn-compact btn-ghost",
-            onClick: () => {
-              updateLang(getState().lang === "en" ? "ur" : "en");
-              renderWorkbench();
-            },
-          },
-          t("langToggle")
-        ),
-        el("button", { type: "button", className: "btn btn-compact btn-ghost", onClick: onOpenPalette, title: "Ctrl/Cmd + K" }, icon("command", { size: 14 })),
-        el("button", { type: "button", className: "btn btn-compact btn-ghost", onClick: onOpenShortcuts, title: "?" }, "?"),
-        el(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-compact btn-ghost",
+            className: "underlined-action",
+            style: "font-size:0.875rem;",
             onClick: () => {
               setSession("dispatcher", null);
               renderLoginScreen();
@@ -783,22 +779,16 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       getMode: () => getState().health.mode,
       getGazetteer: () => gazetteerEntries,
       onLocationHover: (entry) => {
-        if (entry && mapEngine) {
-          mapChrome?.updateReadout(entry.coords);
-        }
+        if (entry && mapChrome) mapChrome.updateReadout(entry.coords);
       },
       onLocationSelect: (entry) => {
         const cv = getSelectedCase();
-        if (cv && entry) {
-          triggerLocatingForCase(cv, { force: true, phraseOverride: entry.name });
-        }
+        if (cv && entry) triggerLocatingForCase(cv, { force: true, phraseOverride: entry.name });
       },
       onFinalTurn: async (turn) => {
         await pollOnce();
         const cv = getSelectedCase();
-        if (cv && turn?.text) {
-          triggerLocatingForCase(cv, { force: true, phraseOverride: turn.text });
-        }
+        if (cv && turn?.text) triggerLocatingForCase(cv, { force: true, phraseOverride: turn.text });
       },
       onSimulateCallerTurn: async () => {
         const st = getState();
@@ -806,7 +796,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         if (!caseId) return;
         const callerToken = st.dispatcher.demoCallerTokens[caseId];
         if (!callerToken) {
-          pushToast({ message: "Run 60s demo first to pair a demo caller token with this case.", tone: "amber" });
+          pushToast({ message: "Run 60s demo first to pair a demo caller token with this case." });
           return;
         }
         try {
@@ -820,22 +810,36 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     // Queue pane
     queuePane = createQueuePane({
-      getGazetteer: () => gazetteerEntries,
       onSelectCase: (cid) => {
         selectCase(cid, { runLocating: true });
-        if (window.innerWidth <= 767) {
-          setMobileTab("case");
-        }
+        if (window.innerWidth <= 767) setMobileTab("case");
       },
       onToggleCollapse: () => {
         setTimeout(() => mapEngine && mapEngine.resize(), 60);
       },
     });
 
-    // Map center pane
-    const mapCanvasEl = el("div", { className: "ops-map-canvas" });
-    const mapStageEl = el("div", { className: "ops-map-stage" }, mapCanvasEl);
-    const centerPane = el("main", { className: "ops-pane ops-pane-center", id: "main-content", tabindex: "-1" }, mapStageEl);
+    // Center Incident map panel
+    const mapCanvasEl = el("div", { className: "disp-map-canvas" });
+    const mapStageEl = el("div", { className: "disp-map-stage" }, mapCanvasEl);
+    const centerMapPanel = el(
+      "section",
+      { className: "disp-pane disp-pane-center disp-map-panel", "aria-label": t("incidentMapTitle") },
+      el("div", { className: "map-panel-header" }, el("span", { className: "map-panel-title" }, t("incidentMapTitle")), el("span", { className: "map-panel-city" }, session.desk.toUpperCase())),
+      mapStageEl,
+      el(
+        "div",
+        { className: "map-panel-legend" },
+        el(
+          "div",
+          { style: "display:flex;align-items:center;gap:14px;flex-wrap:wrap;" },
+          el("span", { className: "legend-swatch-inline" }, el("span", { className: "legend-box legend-box-rust" }), t("legendScene")),
+          el("span", { className: "legend-swatch-inline" }, el("span", { className: "legend-box legend-box-green" }), t("legendAvailable")),
+          el("span", { className: "legend-swatch-inline" }, el("span", { className: "legend-box legend-box-muted" }), t("legendBusy"))
+        ),
+        el("span", { className: "mono", style: "font-size:0.75rem;color:var(--ink-2);" }, session.desk === "islamabad" ? "Islamabad grid" : "Rawalpindi grid")
+      )
+    );
 
     mapChrome = createMapChrome({
       stageEl: mapStageEl,
@@ -852,7 +856,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       onSkipLocating: () => locatingCtrl.skip(),
     });
 
-    // Analysis pane
+    // Right analysis pane
     analysisPane = createAnalysisPane({
       getMode: () => getState().health.mode,
       getGazetteer: () => gazetteerEntries,
@@ -866,7 +870,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       onSelectUnit: handleUnitSelect,
       onDispatch: async ({ unit, revision, reason, needsReason }) => {
         if (needsReason && !reason) {
-          pushToast({ message: t("manualOverridePlaceholder"), tone: "amber" });
+          pushToast({ message: t("manualOverridePlaceholder") });
           return;
         }
         analysisPane.setSendingDispatch(true);
@@ -882,13 +886,13 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         analysisPane.setSendingDispatch(false);
         if (updated) {
           analysisPane.clearReasons();
-          pushToast({ message: `Dispatched ${unit.unit_id} (${unit.capability}).`, tone: "safe" });
+          pushToast({ message: `Dispatched ${unit.unit_id} (${unit.capability}).` });
         }
         renderAnalysis();
       },
       onDisposition: async (action, reason) => {
         if (!reason) {
-          pushToast({ message: t("dispositionReasonPlaceholder"), tone: "amber" });
+          pushToast({ message: t("dispositionReasonPlaceholder") });
           return;
         }
         const undo = action === "close" || action === "refer" ? { action: "reopen", extra: { reason: "Undo disposition" } } : null;
@@ -907,24 +911,21 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         if (voiceStrip) voiceStrip.highlightQuote(evItem?.quote || "");
         if (triggerJump && evItem?.quote) {
           const m = matchLocations(evItem.quote, gazetteerEntries);
-          if (m.best && mapEngine) {
-            mapEngine.flyLock(m.best.entry.coords);
-          }
+          if (m.best && mapEngine) mapEngine.flyLock(m.best.entry.coords);
         }
       },
       onRefreshCase: () => pollOnce(),
       onRunDemo: runDemoAction,
     });
 
-    // Resizable dividers
     const savedWidths = getSavedPaneWidths();
-    const workspace = el("div", { className: "ops-workspace", dataset: { mobileTab } });
-    workspace.style.setProperty("--pane-left", `${savedWidths.left || 268}px`);
-    workspace.style.setProperty("--pane-right", `${savedWidths.right || 376}px`);
+    const workspace = el("div", { className: "disp-workspace", dataset: { mobileTab } });
+    workspace.style.setProperty("--pane-left", `${savedWidths.left || 340}px`);
+    workspace.style.setProperty("--pane-right", `${savedWidths.right || 372}px`);
 
     const makeDivider = (side) => {
       const div = el("div", {
-        className: `ops-divider ops-divider-${side}`,
+        className: `disp-divider disp-divider-${side}`,
         role: "separator",
         "aria-orientation": "vertical",
         "aria-label": `Resize ${side} pane`,
@@ -939,7 +940,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           const curWidths = getSavedPaneWidths();
           if (side === "left") {
             const raw = isRtl ? rect.right - moveEvt.clientX : moveEvt.clientX - rect.left;
-            const clamped = Math.max(210, Math.min(420, Math.round(raw)));
+            const clamped = Math.max(240, Math.min(480, Math.round(raw)));
             workspace.style.setProperty("--pane-left", `${clamped}px`);
             savePaneWidths({ ...curWidths, left: clamped });
           } else {
@@ -961,7 +962,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       return div;
     };
 
-    // Phone tab switcher
     const tabBtns = {};
     function setMobileTab(nextTab) {
       mobileTab = nextTab;
@@ -976,7 +976,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
 
     const mobileTabsBar = el(
       "div",
-      { className: "ops-mobile-tabs", role: "tablist" },
+      { className: "seg-group disp-mobile-tabs", role: "tablist" },
       ...["queue", "map", "case"].map((key) => {
         const label = key === "queue" ? t("tabQueue") : key === "map" ? t("tabMap") : t("tabCase");
         const b = el(
@@ -984,7 +984,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
           {
             type: "button",
             role: "tab",
-            className: "ops-mobile-tab",
+            className: "seg-btn",
             "aria-selected": key === mobileTab ? "true" : "false",
             onClick: () => setMobileTab(key),
           },
@@ -995,12 +995,19 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       })
     );
 
-    workspace.append(queuePane.element, makeDivider("left"), centerPane, makeDivider("right"), analysisPane.element);
+    workspace.append(queuePane.element, makeDivider("left"), centerMapPanel, makeDivider("right"), analysisPane.element);
 
-    const shell = el("div", { className: "ops-shell" }, topbar, voiceStrip.element, mobileTabsBar, workspace);
-    container.appendChild(shell);
+    const main = el(
+      "main",
+      { className: "page-container is-fluid", id: "main-content", tabindex: "-1" },
+      pageHead,
+      voiceStrip.element,
+      mobileTabsBar,
+      workspace
+    );
+    container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
 
-    await initMapEngine(mapCanvasEl, mapStageEl);
+    await initMapEngine(mapCanvasEl);
     renderQueue();
     renderAnalysis();
     if (getSelectedCase()) {
@@ -1010,8 +1017,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     pollOnce();
 
     pollTimer = setInterval(pollOnce, 1500);
-    clockTimer = setInterval(() => {
-      clockEl.textContent = formatClockUtcOrLocal();
+    statusTimer = setInterval(() => {
       if (queuePane) queuePane.tickTimers();
       if (analysisPane) analysisPane.tickTimer();
       const d = getState().dispatcher;
@@ -1022,7 +1028,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
     }, 1000);
   }
 
-  // Keyboard shortcuts scoped to dispatcher view
   const onKeyDown = (evt) => {
     if (destroyed) return;
     if (locatingCtrl.isActive()) {
@@ -1045,7 +1050,7 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
         activeAnimateRouteUnitId = unit.unit_id;
         runCaseAction("approve", { unit_id: unit.unit_id, capability: unit.capability, revision: cv.assessment.revision });
       } else {
-        pushToast({ message: t("manualOverridePlaceholder"), tone: "amber" });
+        pushToast({ message: t("manualOverridePlaceholder") });
       }
     } else if (evt.key === "ArrowDown" || evt.key === "ArrowUp") {
       const st = getState().dispatcher;
@@ -1086,7 +1091,6 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       window.removeEventListener("keydown", onKeyDown);
       unsub();
       cleanupWorkbench();
-      delete document.documentElement.dataset.theme;
     },
   };
 }

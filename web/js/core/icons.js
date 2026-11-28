@@ -91,6 +91,11 @@ const ICON_DEFS = {
   stop: [
     ["rect", { x: 6, y: 6, width: 12, height: 12 }],
   ],
+  alert: [
+    ["circle", { cx: 12, cy: 12, r: 8 }],
+    ["line", { x1: 12, y1: 8, x2: 12, y2: 13 }],
+    ["circle", { cx: 12, cy: 16, r: 0.7, fill: "currentColor", stroke: "none" }],
+  ],
 };
 
 /**

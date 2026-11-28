@@ -1,11 +1,13 @@
 /**
- * Urgency-sorted collapsible case queue pane for Nida-Grid dispatcher (Section E3).
+ * Restored "Incoming reports" queue table pane for Nida-Grid dispatcher (Section 2 & E3).
+ * Uses the original table styling: pale green-grey header (#E5E9DE), mono case ticket,
+ * bordered status chip ("Under review", etc.), incident type, live elapsed timer, and
+ * underlined "Open case" action, while retaining urgency sorting and collapsible drawer behavior.
  */
 
-import { el, clearNode, bdiMono, formatHumanCaseId, formatElapsed, formatCoord } from "../core/utils.js";
-import { icon, iconForIncident } from "../core/icons.js";
+import { el, clearNode, bdiMono, formatHumanCaseId, formatElapsed } from "../core/utils.js";
+import { icon } from "../core/icons.js";
 import { t, tStatus } from "../core/i18n.js";
-import { nearestLandmark } from "./gazetteer.js";
 
 const STATUS_WEIGHT = {
   received: 5,
@@ -29,7 +31,6 @@ export function sortCasesByUrgency(cases, detailsMap) {
     const db = detailsMap[b.case_id];
     const sa = STATUS_WEIGHT[a.status] ?? 1;
     const sb = STATUS_WEIGHT[b.status] ?? 1;
-    // Active cases above closed/referred
     if ((sa > 0) !== (sb > 0)) return sa > 0 ? -1 : 1;
     const ua = URGENCY_WEIGHT[da?.assessment?.urgency] ?? 0;
     const ub = URGENCY_WEIGHT[db?.assessment?.urgency] ?? 0;
@@ -40,28 +41,29 @@ export function sortCasesByUrgency(cases, detailsMap) {
 }
 
 function statusChipClass(status) {
-  if (status === "received" || status === "under_review") return "chip chip-amber";
-  if (status === "assigned" || status === "en_route" || status === "arrived") return "chip chip-safe";
-  return "chip chip-neutral";
+  if (status === "received") return "status-chip status-chip-amber";
+  if (status === "under_review" || status === "assigned" || status === "en_route" || status === "arrived") {
+    return "status-chip";
+  }
+  return "status-chip status-chip-neutral";
 }
 
 export function createQueuePane({
   onSelectCase = () => {},
   onToggleCollapse = () => {},
-  getGazetteer = () => [],
 } = {}) {
   let collapsed = false;
   let lastCount = 0;
 
   const liveRegion = el("div", { className: "sr-only", "aria-live": "polite" });
-  const titleEl = el("h2", { className: "pane-head-title" }, t("queueTitle"));
-  const countBadge = el("span", { className: "chip chip-neutral mono" }, "0");
+  const titleEl = el("h2", { className: "section-heading" }, t("queueTitle"));
+  const countBadge = el("span", { className: "status-chip status-chip-neutral mono" }, "0");
   const collapseBtn = el(
     "button",
     {
       type: "button",
-      className: "btn btn-compact btn-ghost",
-      "aria-label": "Collapse queue",
+      className: "btn btn-compact",
+      "aria-label": "Collapse incoming reports",
       "aria-expanded": "true",
       onClick: () => {
         collapsed = !collapsed;
@@ -69,94 +71,109 @@ export function createQueuePane({
         collapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
         titleEl.classList.toggle("hidden", collapsed);
         countBadge.classList.toggle("hidden", collapsed);
-        listEl.classList.toggle("hidden", collapsed);
+        tableWrap.classList.toggle("hidden", collapsed);
         clearNode(collapseBtn);
-        collapseBtn.appendChild(icon(collapsed ? "chevronRight" : "chevronLeft", { size: 15 }));
+        collapseBtn.appendChild(icon(collapsed ? "chevronRight" : "chevronLeft", { size: 14 }));
         onToggleCollapse(collapsed);
       },
     },
-    icon("chevronLeft", { size: 15 })
+    icon("chevronLeft", { size: 14 })
   );
 
-  const head = el("div", { className: "pane-head" }, el("div", { style: "display:flex;align-items:center;gap:8px;min-width:0;" }, titleEl, countBadge), collapseBtn);
-  const listEl = el("div", { className: "queue-list", role: "listbox", "aria-label": t("queueTitle") });
+  const head = el(
+    "div",
+    { className: "disp-queue-head" },
+    el("div", { style: "display:flex;align-items:center;gap:8px;min-width:0;" }, titleEl, countBadge),
+    collapseBtn
+  );
 
-  const root = el("aside", { className: "ops-pane ops-pane-left", "aria-label": t("queueTitle") }, liveRegion, head, listEl);
+  const tbody = el("tbody", {});
+  const thTicket = el("th", { scope: "col" }, t("queueColTicket"));
+  const thType = el("th", { scope: "col" }, t("queueColType"));
+  const thStatus = el("th", { scope: "col" }, t("queueColStatus"));
+  const thElapsed = el("th", { scope: "col" }, t("queueColReceived"));
+  const thAction = el("th", { scope: "col" }, "");
+
+  const table = el(
+    "table",
+    { className: "reports-table", "aria-label": t("queueTitle") },
+    el("thead", {}, el("tr", {}, thTicket, thType, thStatus, thElapsed, thAction)),
+    tbody
+  );
+
+  const tableWrap = el("div", { className: "disp-queue-scroll" }, table);
+  const root = el("aside", { className: "disp-pane disp-pane-left", "aria-label": t("queueTitle") }, liveRegion, head, tableWrap);
 
   function render({ cases = [], detailsMap = {}, selectedCaseId = null, newCaseIds = new Set() }) {
     titleEl.textContent = t("queueTitle");
+    thTicket.textContent = t("queueColTicket");
+    thType.textContent = t("queueColType");
+    thStatus.textContent = t("queueColStatus");
+    thElapsed.textContent = t("queueColReceived");
+
     const sorted = sortCasesByUrgency(cases, detailsMap);
     countBadge.textContent = String(sorted.length);
 
     if (sorted.length > lastCount && lastCount > 0) {
-      liveRegion.textContent = `${sorted.length - lastCount} new case received in queue`;
+      liveRegion.textContent = `${sorted.length - lastCount} new case received in incoming reports`;
     }
     lastCount = sorted.length;
 
-    clearNode(listEl);
+    clearNode(tbody);
     if (!sorted.length) {
-      listEl.appendChild(
-        el("div", { style: "padding:16px;font-size:13px;color:var(--ink-2);text-align:center;" }, t("queueEmpty"))
+      tbody.appendChild(
+        el(
+          "tr",
+          {},
+          el("td", { colspan: "5", style: "padding:20px 10px;color:var(--ink-2);text-align:center;" }, t("queueEmpty"))
+        )
       );
       return;
     }
 
     const nowMs = Date.now();
-    const gaz = getGazetteer();
-
     for (const item of sorted) {
       const detail = detailsMap[item.case_id];
       const tags = detail?.assessment?.tags || [];
       const humanId = formatHumanCaseId(item.case_id, item.desk);
-      const landmark =
-        detail?.assessment?.place_text ||
-        (detail?.pin ? nearestLandmark(detail.pin, gaz)?.name : null) ||
-        (detail?.pin ? formatCoord(detail.pin, 4) : t("pinUnconfirmedBadge"));
-
       const isSelected = item.case_id === selectedCaseId;
       const isNew = newCaseIds.has(item.case_id);
+      const typeLabel = tags.length ? tags.join("/") : "--";
 
-      const btn = el(
+      const openLink = el(
         "button",
         {
           type: "button",
-          role: "option",
-          className: `queue-item ${isNew ? "is-new" : ""}`.trim(),
+          className: "underlined-action",
+          onClick: (evt) => {
+            evt.stopPropagation();
+            onSelectCase(item.case_id);
+          },
+        },
+        t("queueOpenCase")
+      );
+
+      const tr = el(
+        "tr",
+        {
+          className: isNew ? "is-new" : "",
           "aria-selected": isSelected ? "true" : "false",
           dataset: { caseId: item.case_id },
           onClick: () => onSelectCase(item.case_id),
         },
-        el(
-          "div",
-          { className: "queue-item-top" },
-          el(
-            "span",
-            { className: "queue-item-id" },
-            icon(iconForIncident(tags), { size: 15 }),
-            bdiMono(humanId)
-          ),
-          el(
-            "div",
-            { style: "display:flex;align-items:center;gap:4px;" },
-            isNew ? el("span", { className: "chip chip-rust" }, t("queueNewCase")) : null,
-            el("span", { className: statusChipClass(item.status) }, tStatus(item.status))
-          )
-        ),
-        el("div", { className: "queue-item-place" }, landmark),
-        el(
-          "div",
-          { className: "queue-item-foot" },
-          el("span", {}, detail?.assessment?.urgency === "prompt_review" ? t("urgency_prompt_review") : item.desk),
-          el("span", { className: "mono", dataset: { createdAt: item.created_at } }, formatElapsed(item.created_at, nowMs))
-        )
+        el("td", {}, bdiMono(humanId)),
+        el("td", { style: "font-size:0.8125rem;color:var(--ink-1);" }, typeLabel),
+        el("td", {}, el("span", { className: statusChipClass(item.status) }, tStatus(item.status))),
+        el("td", {}, el("span", { className: "mono", style: "font-size:0.78rem;color:var(--ink-2);", dataset: { createdAt: item.created_at } }, formatElapsed(item.created_at, nowMs))),
+        el("td", { style: "text-align:end;" }, openLink)
       );
-      listEl.appendChild(btn);
+      tbody.appendChild(tr);
     }
   }
 
   function tickTimers() {
     const nowMs = Date.now();
-    listEl.querySelectorAll("[data-created-at]").forEach((node) => {
+    tbody.querySelectorAll("[data-created-at]").forEach((node) => {
       node.textContent = formatElapsed(node.dataset.createdAt, nowMs);
     });
   }
