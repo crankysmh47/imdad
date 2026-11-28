@@ -119,6 +119,22 @@ export function formatClockUtcOrLocal(date = new Date()) {
   return `${hh}:${mm}:${ss}`;
 }
 
+export function formatPktClock(date = new Date()) {
+  try {
+    const fmt = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Karachi",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    return `${fmt.format(date)} PKT`;
+  } catch {
+    const hh = String(date.getHours()).padStart(2, "0");
+    const mm = String(date.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm} PKT`;
+  }
+}
+
 export function formatTimestamp(isoString) {
   if (!isoString) return "--:--:--";
   const d = new Date(isoString);

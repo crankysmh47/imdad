@@ -1,22 +1,27 @@
 /**
  * Hash-based router for Nida-Grid role views and legal/credit pages.
- * Routes: "", "caller", "dispatcher", "crew", "credits", "privacy", "terms"
+ * Routes: "", "caller" (alias "civilian"), "dispatcher" (alias "rescue"), "crew", "credits", "privacy", "terms"
  * Supports query parameters for scoped caller tracking links: /?track=...&case=...#caller
  */
 
 const VALID_ROUTES = new Set(["", "caller", "dispatcher", "crew", "credits", "privacy", "terms"]);
 
+const ALIASES = {
+  civilian: "caller",
+  rescue: "dispatcher",
+};
+
 export function parseRoute(loc = window.location) {
   const rawHash = (loc.hash || "").replace(/^#\/?/, "").split("?")[0].trim().toLowerCase();
+  const normalized = ALIASES[rawHash] || rawHash;
   const params = new URLSearchParams(loc.search || "");
   const track = params.get("track");
   const caseId = params.get("case");
 
-  // If a tracking query is present without a hash, route directly to #caller
-  if (!rawHash && track && caseId) {
+  if (!normalized && track && caseId) {
     return { route: "caller", track, caseId };
   }
-  const route = VALID_ROUTES.has(rawHash) ? rawHash : "";
+  const route = VALID_ROUTES.has(normalized) ? normalized : "";
   return { route, track, caseId };
 }
 
