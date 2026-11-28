@@ -1,0 +1,57 @@
+.dispatch-signal {
+  --signal-cream: #dbe2ce;
+  --signal-action: var(--accent,#dcb75b);
+  display:grid;
+  grid-template-columns: minmax(148px,auto) 110px minmax(100px,.65fr) minmax(200px,1.15fr) auto;
+  gap:12px;align-items:center;min-block-size:80px;padding:8px 12px;
+  border:1px solid var(--line);background:var(--surface-2,#1c302b);color:var(--ink);
+}
+.dispatch-signal .voice-state {font-size:12px;line-height:1.4;margin:0 0 4px;color:var(--dim);max-width:220px}
+.dispatch-signal .voice-controls {display:flex;gap:6px;align-items:center}
+.dispatch-signal button {min-block-size:44px;min-inline-size:44px;border:1px solid var(--line);background:var(--surface-3,#243b34);color:var(--ink);padding:6px 9px}
+.dispatch-signal [data-talk] {border-color:var(--signal-action);position:relative}
+.dispatch-signal [data-talk][aria-pressed=true] {color:var(--signal-action)}
+.dispatch-signal[data-voice-state=listening] [data-talk]::before,.dispatch-signal[data-voice-state=listening] [data-talk]::after {
+  content:"";position:absolute;inset:0;border:1px solid var(--signal-action);pointer-events:none;
+  animation:signal-mic-ring 1400ms ease-out infinite;
+}
+.dispatch-signal[data-voice-state=listening] [data-talk]::after {animation-delay:650ms}
+@keyframes signal-mic-ring {from{transform:scale(1);opacity:.7}to{transform:scale(1.15,1.4);opacity:0}}
+.dispatch-signal .signal-summary {display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 6px}
+.dispatch-signal .signal-summary small {grid-column:1/-1;color:var(--dim);font-size:12px}
+.dispatch-signal .signal-label {font-size:14px;font-weight:600}
+.dispatch-signal .signal-time {font-family:"Courier New",monospace;font-size:13px;direction:ltr;unicode-bidi:isolate}
+.dispatch-signal .signal-canvas {width:100%;height:46px;min-width:0;display:block}
+.dispatch-signal .signal-transcript {min-width:0;max-block-size:80px;overflow:auto;scrollbar-width:thin}
+.dispatch-signal .signal-caption {font-size:12px;color:var(--dim)}
+.dispatch-signal .signal-transcript p {margin:0;line-height:2.25;font-family:"Noto Nastaliq Urdu",serif;font-size:17px;white-space:normal;overflow-wrap:anywhere;padding:2px 0 6px}
+.dispatch-signal .signal-transcript p[data-provisional=true] {color:var(--dim)}
+.dispatch-signal .signal-transcript p[data-provisional=true]::after {content:"";display:inline-block;height:1em;border-inline-start:1px solid var(--signal-action);margin-inline-start:3px;vertical-align:middle}
+.dispatch-signal .signal-word {display:inline-block}
+.dispatch-signal .signal-place {font:inherit;line-height:inherit;color:inherit;background:none!important;display:inline;border:0;border-block-end:1px solid var(--signal-action);padding:0;min-inline-size:0;min-block-size:44px;cursor:pointer}
+.dispatch-signal .signal-tools {display:flex;gap:6px}
+.dispatch-signal[data-voice-state=error] .signal-label {color:var(--critical)}
+.dispatch-signal:focus-visible,.dispatch-signal button:focus-visible {outline:2px solid var(--signal-action);outline-offset:2px}
+@media(max-width:1279px) {
+  .dispatch-signal {grid-template-columns: minmax(145px,auto) 100px minmax(100px,1fr) auto;gap:8px}
+  .dispatch-signal .signal-transcript {grid-column:1/-1;max-block-size:74px}
+  .dispatch-signal .signal-tools {grid-column:4;grid-row:1}
+}
+@media(max-width:767px) {
+  .dispatch-signal {grid-template-columns:minmax(0,1fr) 100px auto;min-block-size:72px}
+  .dispatch-signal .signal-summary {grid-column:2;grid-row:1}
+  .dispatch-signal .signal-canvas {grid-column:1/-1;grid-row:2;height:28px}
+  .dispatch-signal .signal-tools {grid-column:3;grid-row:1}
+  .dispatch-signal .signal-tools [data-clear] {display:none}
+  .dispatch-signal .voice-state,.dispatch-signal .signal-summary small {display:none}
+  .dispatch-signal .voice-controls {gap:4px}
+  .dispatch-signal .voice-controls button {padding-inline:6px;font-size:12px}
+  .dispatch-signal .signal-transcript {grid-column:1/-1;grid-row:3;max-block-size:78px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .dispatch-signal [data-talk]::before,.dispatch-signal [data-talk]::after {animation:none!important;display:none}
+  .dispatch-signal .signal-word {animation:none!important;transform:none!important}
+}
+body[data-reduce-motion=true] .dispatch-signal [data-talk]::before,
+body[data-reduce-motion=true] .dispatch-signal [data-talk]::after {animation:none;display:none}
+
