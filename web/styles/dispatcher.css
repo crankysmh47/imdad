@@ -957,3 +957,9 @@ html[dir="rtl"] .disp-queue-head .section-heading {
 .roster-rows li { padding-block: 5px; border-bottom: 1px solid var(--line-soft); }
 .roster-rows small { display: block; }
 .readback-editor summary { cursor: pointer; }
+.desk-intake, .analysis-scroll details[data-panel] { border: 1px solid var(--line); padding: 8px 10px; }
+.analysis-scroll details[data-panel] > summary { cursor: pointer; font-weight: 650; }
+.desk-intake-form { display: grid; gap: 8px; margin-block-start: 8px; }
+.desk-intake-form .field { min-inline-size: 0; }
+html[lang="ur"] .disp-head-controls { gap: 8px; }
+html[lang="ur"] .analysis-scroll :is(.analysis-section-head, summary) { line-height: 2.1; letter-spacing: normal; }

@@ -142,11 +142,11 @@ export function createApiClient({ fetchImpl = globalThis.fetch?.bind(globalThis)
       });
     },
 
-    async createCase({ desk, pin = null, witness_pin = null, text = null }, opts) {
+    async createCase({ desk, pin = null, witness_pin = null, text = null, request_call = false }, opts) {
       return request("/cases", {
         ...opts,
         method: "POST",
-        body: { desk, pin, witness_pin, text },
+        body: { desk, pin, witness_pin, text, ...(request_call && { request_call }) },
       });
     },
 

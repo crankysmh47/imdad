@@ -16,7 +16,7 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 from backend.assess import assess_turns
 from backend.groq_io import open_inference
 from backend.config import PROVIDER_USER_AGENT, resolve_asr_mode
-from backend.db import add_turn_tx, db_conn, identity_from_token, pick_case_row
+from backend.db import append_event, add_turn_tx, db_conn, identity_from_token, pick_case_row
 
 TALKING_DISPATCHERS: set[str] = set()
 PEERS: dict[tuple[str, str], WebSocket] = {}
@@ -248,6 +248,8 @@ async def handle_voice(ws: WebSocket) -> None:
             if role == "dispatcher" and cmd in ("join_conversation", "leave_conversation"):
                 if cmd == "join_conversation":
                     TALKING_DISPATCHERS.add(case_id)
+                    with db_conn() as conn:
+                        append_event(conn, case_id, "call_answered", "dispatcher")
                 else:
                     TALKING_DISPATCHERS.discard(case_id)
                     active = False

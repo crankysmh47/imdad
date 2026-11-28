@@ -108,6 +108,36 @@ def _possible_duplicates(conn: sqlite3.Connection, case_row: sqlite3.Row) -> lis
     return matches
 
 
+CALL_REQUEST_SQL = """COALESCE((SELECT e.type = 'request_call' FROM events e
+    WHERE e.case_id = cases.case_id AND e.type IN ('request_call', 'cancel_call', 'call_answered')
+    ORDER BY e.id DESC LIMIT 1), 0)"""
+
+
+def operator_details(data):
+    category = data.get("category")
+    affected = data.get("affected")
+    if category not in ("", "crash", "medical", "fire", "rescue", "other"):
+        raise HTTPException(422, "Choose a valid incident type.")
+    if affected is not None and (type(affected) is not int or not 0 <= affected <= 999):
+        raise HTTPException(422, "Enter an affected count between zero and 999.")
+    details = {"category": category, "affected": affected}
+    for field, limit in (("landmark", 180), ("access", 180), ("notes", 1500)):
+        value = data.get(field, "")
+        if not isinstance(value, str) or len(value) > limit:
+            raise HTTPException(422, "Keep the incident details within the field limits.")
+        details[field] = value.strip()
+    if not any(value not in ("", None) for value in details.values()):
+        raise HTTPException(422, "Enter an incident detail before saving.")
+    return details
+
+
+def _call_waiting(conn, case_id):
+    row = conn.execute(
+        f"SELECT {CALL_REQUEST_SQL} FROM cases WHERE case_id = ? AND status NOT IN ('closed','referred')", (case_id,),
+    ).fetchone()
+    return bool(row and row[0])
+
+
 def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dict) -> dict:
     case_id = case_row["case_id"]
     linked_primary = case_row["linked_to"]
@@ -192,6 +222,8 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
             "assignments": [_assignment_view(r, live=True) for r in assignment_rows],
             "whatsapp_preview": None,
             "events": events,
+            "call_waiting": _call_waiting(conn, case_id),
+            "operator_details": next((event["detail"] for event in reversed(events) if event["type"] == "operator_details"), None),
         }
 
     view = {
@@ -222,6 +254,7 @@ def _build_case_view(conn: sqlite3.Connection, case_row: sqlite3.Row, actor: dic
         items = readbacks(conn, case_id)
         view["readback"] = {key: items[-1][key] for key in ("id", "script", "state")} if items else None
         view["media"] = case_media(conn, case_id)
+        view["call_waiting"] = _call_waiting(conn, case_id)
         view["dispatcher_joined"] = case_id in TALKING_DISPATCHERS
         view["witness_pin"] = witness_pin
         view["caller_gps"] = caller_gps
@@ -407,6 +440,8 @@ def create_case(data: dict):
                 ),
             )
             append_event(conn, case_id, "received", "caller", {"call_receipt_id": call_sim["call_receipt_id"]}, at=ts)
+            if data.get("request_call") is True:
+                append_event(conn, case_id, "request_call", "caller")
             caller_token, _ = issue_session(conn, "caller", case_id=case_id)
 
         if report is not None:
@@ -420,7 +455,8 @@ def list_cases(request: Request):
     with db_conn() as conn:
         actor = actor_for_request(conn, request, "dispatcher")
         rows = conn.execute(
-            "SELECT case_id, desk, status, created_at FROM cases WHERE desk = ? ORDER BY created_at DESC",
+            f"""SELECT case_id, desk, status, created_at, CASE WHEN status NOT IN ('closed','referred')
+            THEN {CALL_REQUEST_SQL} ELSE 0 END AS call_waiting FROM cases WHERE desk = ? ORDER BY created_at DESC""",
             (actor["desk"],),
         ).fetchall()
         return {"cases": [dict(r) for r in rows]}
@@ -484,7 +520,7 @@ def case_action(case_id: str, data: dict, request: Request):
     with db_conn() as conn:
         actor = actor_for_request(conn, request, "dispatcher", "caller")
         case_row = pick_case_row(conn, case_id, actor)
-        if (action in ("set_pin", "readback_reply", "readback_played", "caller_followup")) != (actor["role"] == "caller"):
+        if (action in ("set_pin", "readback_reply", "readback_played", "caller_followup", "request_call", "cancel_call")) != (actor["role"] == "caller"):
             raise HTTPException(403, "This action belongs to the other role.")
         if check_idempotency(conn, actor["actor_key"], case_id, action_id, data):
             return _build_case_view(conn, case_row, actor)
@@ -578,7 +614,14 @@ def case_action(case_id: str, data: dict, request: Request):
             if status in ("closed", "referred") and action != "reopen":
                 raise HTTPException(409, "Reopen the case first.")
 
-            if action == "caller_followup":
+            event_detail = {"reason": data.get("reason")}
+            if action in ("request_call", "cancel_call"):
+                pass
+            elif action == "operator_details":
+                event_detail = operator_details(data)
+                if status == "received":
+                    conn.execute("UPDATE cases SET status = 'under_review' WHERE case_id = ?", (case_id,))
+            elif action == "caller_followup":
                 text = _require_text(data.get("text"))
                 if len(text) > 1500:
                     raise HTTPException(422, "Keep the update to 1500 characters.")
@@ -694,7 +737,6 @@ def case_action(case_id: str, data: dict, request: Request):
             else:
                 raise HTTPException(422, "Unknown case action.")
 
-            event_detail = {"reason": data.get("reason")}
             if action == "link_case":
                 event_detail["witness_case_id"] = data.get("witness_case_id")
             append_event(conn, case_id, action, actor["role"], event_detail)

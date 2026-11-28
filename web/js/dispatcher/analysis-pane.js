@@ -32,6 +32,7 @@ const FIXTURE_BUSY_ROSTER = {
 export function createAnalysisPane({
   getMode = () => "fixture",
   getGazetteer = () => [],
+  onOperatorDetails = () => {},
   onTransfer = () => {},
   onReadback = () => {},
   onConfirmPin = () => {},
@@ -77,7 +78,10 @@ export function createAnalysisPane({
     headTitle.textContent = t("analysisTitle");
     closeBtn.setAttribute("aria-label", t("closeCasePanel"));
     closeBtn.setAttribute("title", t("closeCasePanel"));
-    if (scroll.querySelector(".readback-editor:focus-within") && scroll.dataset.caseId === caseView?.case_id) return;
+    const sameCase = scroll.dataset.caseId === caseView?.case_id;
+    if (sameCase && scroll.querySelector(".readback-editor:focus-within, .desk-intake-form:focus-within")) return;
+    const expanded = new Set(sameCase ? [...scroll.querySelectorAll("details[open][data-panel]")].map((node) => node.dataset.panel) : []);
+    const previousIntakeOpen = sameCase ? scroll.querySelector('details[data-panel="intake"]')?.open : undefined;
     scroll.dataset.caseId = caseView?.case_id || "";
     clearNode(scroll);
     currentTimerNode = null;
@@ -102,6 +106,7 @@ export function createAnalysisPane({
     const gaz = getGazetteer();
     const landmarkEntry = caseView.pin ? nearestLandmark(caseView.pin, gaz) : null;
     const placeLabel =
+      caseView.operator_details?.landmark ||
       assessment?.place_text ||
       locatingTarget?.name ||
       landmarkEntry?.name ||
@@ -210,6 +215,53 @@ export function createAnalysisPane({
       );
     }
     scroll.appendChild(headerSec);
+
+    const previous = caseView.operator_details;
+    const openCase = !["closed", "referred"].includes(caseView.status);
+    const waiting = Boolean(caseView.call_waiting);
+    const media = caseView.media || [];
+    if (media.length && token) {
+      const counts = { photo: 0, voice: 0 };
+      scroll.append(el("details", { className: "analysis-section", dataset: { panel: "media" }, open: expanded.has("media") },
+        el("summary", {}, t("caseAttachments") + " (" + media.length + ")"),
+        ...media.map((item) => mediaControl(caseView.case_id, token, item,
+          t(item.kind === "voice" ? "playRecording" : "viewScenePhoto") + " " + ++counts[item.kind]))));
+    }
+
+    if (openCase || previous) {
+      const field = (key, input) => {
+        input.setAttribute("aria-label", t(key));
+        return el("label", { className: "field" }, el("span", { className: "field-label" }, t(key)), input);
+      };
+      const category = el("select", { className: "input", disabled: !openCase },
+        el("option", { value: "" }, t("categoryUnknown")),
+        ...["crash", "medical", "fire", "rescue", "other"].map((value) => el("option", { value }, t("type_" + value))));
+      category.value = previous?.category || "";
+      const landmark = el("input", { className: "input", dir: "auto", maxlength: 180, value: previous?.landmark || "", disabled: !openCase });
+      const access = el("input", { className: "input", dir: "auto", maxlength: 180, value: previous?.access || "", disabled: !openCase });
+      const affected = el("input", { className: "input", type: "number", min: 0, max: 999, value: previous?.affected ?? "", disabled: !openCase });
+      const notes = el("textarea", { className: "textarea", dir: "auto", rows: 3, maxlength: 1500, value: previous?.notes || "", disabled: !openCase });
+      const save = el("button", { type: "submit", className: "btn btn-compact btn-green" }, t("saveOperatorDetails"));
+      const form = el("form", { className: "desk-intake-form", onSubmit: async (event) => {
+        event.preventDefault();
+        if (save.disabled) return;
+        save.disabled = true;
+        const updated = await onOperatorDetails({ category: category.value, landmark: landmark.value,
+          access: access.value, affected: affected.value === "" ? null : Number(affected.value), notes: notes.value });
+        save.disabled = false;
+        if (updated && scroll.dataset.caseId === updated.case_id) {
+          document.activeElement?.blur();
+          render({ caseView: updated, token, selectedUnitId, localPin, conflict, locatingTarget });
+        }
+      } },
+        field("operatorCategory", category), field("operatorLandmark", landmark), field("operatorAccess", access),
+        field("affectedLabel", affected), field("operatorNotes", notes), openCase ? save : null);
+      scroll.append(el("details", { className: "analysis-section desk-intake", dataset: { panel: "intake" },
+        open: previousIntakeOpen ?? (waiting || !assessment) },
+        el("summary", {}, t("operatorDetails"), previous ? el("span", {className: "field-hint"}, " · " + t("detailsSaved")) : null),
+        form));
+    }
+
 
     // 2. Detected incident & hazards
     const kvItems = [
@@ -357,11 +409,13 @@ export function createAnalysisPane({
         );
       }
     }
-    scroll.appendChild(evSec);
+    scroll.append(el("details", { className: "analysis-section", dataset: { panel: "evidence" }, open: expanded.has("evidence") },
+      el("summary", {}, t("evidenceTitle") + " (" + evidence.length + ")"), evSec));
 
     // 4. Ranked units + one primary soft-amber Dispatch CTA
     const candidates = caseView.candidates || [];
-    const recommendedUnit = suggestedDispatchUnit(caseView);
+    const wanted = { crash: "ambulance", medical: "ambulance", fire: "fire", rescue: "rescue" }[caseView.operator_details?.category];
+    const recommendedUnit = (wanted && candidates.find((unit) => unit.capability === wanted)) || suggestedDispatchUnit(caseView);
     const effectiveSelectedId =
       candidates.some((c) => c.unit_id === selectedUnitId) ? selectedUnitId : recommendedUnit?.unit_id || null;
     const selectedUnit = candidates.find((c) => c.unit_id === effectiveSelectedId) || null;
@@ -369,7 +423,7 @@ export function createAnalysisPane({
     const needsManualReason =
       !assessment ||
       assessment.revision == null ||
-      (selectedUnit && selectedUnit.capability !== recommendedUnit?.capability);
+      (selectedUnit && !assessment?.resources?.includes(selectedUnit.capability));
 
     const unitsSec = el(
       "div",
@@ -464,7 +518,7 @@ export function createAnalysisPane({
         overrideReasonText = evt.target.value;
       },
     });
-    unitsSec.appendChild(
+    if (needsManualReason && selectedUnit) unitsSec.appendChild(
       el(
         "label",
         { className: "field", style: "margin-top:4px;" },
@@ -620,16 +674,6 @@ export function createAnalysisPane({
       } }, seq, original, field, value, hazard, script, el("button", { className: "btn btn-amber", type: "submit" }, "Send readback"));
       scroll.append(el("details", { className: "readback-editor analysis-section" },
         el("summary", {}, "Correct report and read back"), form));
-    }
-
-    const media = caseView.media || [];
-    if (media.length && token) {
-      const list = el("section", {className: "analysis-section"}, el("h3", {className: "section-heading"}, t("caseAttachments")));
-      for (const [index, item] of media.entries()) {
-        list.append(mediaControl(caseView.case_id, token, item,
-          item.kind === "voice" ? t("playRecording") + " " + item.id : t("viewScenePhoto") + " " + (index + 1)));
-      }
-      scroll.append(list);
     }
 
     const duplicates = caseView.linked_to ? [] : caseView.possible_duplicates || [];

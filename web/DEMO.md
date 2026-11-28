@@ -8,6 +8,8 @@ Run `python run.py` and open the printed URL. Choose **Run the 60-second demo**.
 
 ## Live backend
 
+For a direct in-app conversation, choose a scene pin or use **My location**, optionally attach a photo, and select **Call a dispatcher**. At the desk, open the **Call waiting** ticket and select **Answer call**. Use the ticket’s map, scene photos, and **Fill in case details** while talking. The separate **Call 1122** link opens the official phone dialer.
+
 1. Open **Civilian** and tap **Record voice report**. Say “فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔” Tap **Stop and send** to open the ticket. You can also place a pin before recording.
 2. Sign in on another tab as dispatcher `rawalpindi` and open the new case. Check the Urdu transcript and evidence, confirm the scene and dispatch an ambulance. To correct the report, select a source turn under **Correct report and read back**, enter the correction and the Urdu wording, and send it to the caller for confirmation.
 3. Open **Crew**, sign in with the assigned unit ID and acknowledge and depart. Check that the caller sees **En route** and that the simulated WhatsApp link opens the same status in a fresh tab.
