@@ -158,7 +158,7 @@ html[dir="rtl"] .section-heading {
 }
 
 .site-topbar-inner.is-fluid {
-  max-width: 1520px;
+  max-width: 1600px;
 }
 
 .site-topbar-left {
@@ -262,7 +262,7 @@ html[dir="rtl"] .section-heading {
 }
 
 .site-subbar.is-fluid {
-  max-width: 1520px;
+  max-width: 1600px;
 }
 
 .site-breadcrumb {
@@ -317,7 +317,7 @@ html[dir="rtl"] .section-heading {
 }
 
 .page-container.is-fluid {
-  max-width: 1520px;
+  max-width: 1600px;
 }
 
 .page-container-narrow {
@@ -759,7 +759,7 @@ html[dir="rtl"] .status-chip {
 }
 
 .site-footer.is-fluid {
-  max-width: 1520px;
+  max-width: 1600px;
 }
 
 .site-footer-row {

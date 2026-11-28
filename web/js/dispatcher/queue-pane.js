@@ -1,8 +1,7 @@
 /**
- * Restored "Incoming reports" queue table pane for Nida-Grid dispatcher (Section 2 & E3).
- * Uses the original table styling: pale green-grey header (#E5E9DE), mono case ticket,
- * bordered status chip ("Under review", etc.), incident type, live elapsed timer, and
- * underlined "Open case" action, while retaining urgency sorting and collapsible drawer behavior.
+ * Clean 3-column "Incoming reports" queue table pane for Nida-Grid dispatcher:
+ * Columns: Case (mono ticket + subtle type subline), Status chip, Elapsed timer.
+ * Fits cleanly in 310px without horizontal scroll or crowding.
  */
 
 import { el, clearNode, bdiMono, formatHumanCaseId, formatElapsed } from "../core/utils.js";
@@ -51,6 +50,7 @@ function statusChipClass(status) {
 export function createQueuePane({
   onSelectCase = () => {},
   onToggleCollapse = () => {},
+  onCreateSample = null,
 } = {}) {
   let collapsed = false;
   let lastCount = 0;
@@ -89,15 +89,13 @@ export function createQueuePane({
 
   const tbody = el("tbody", {});
   const thTicket = el("th", { scope: "col" }, t("queueColTicket"));
-  const thType = el("th", { scope: "col" }, t("queueColType"));
   const thStatus = el("th", { scope: "col" }, t("queueColStatus"));
-  const thElapsed = el("th", { scope: "col" }, t("queueColReceived"));
-  const thAction = el("th", { scope: "col" }, "");
+  const thElapsed = el("th", { scope: "col", style: "text-align:end;" }, t("queueColReceived"));
 
   const table = el(
     "table",
     { className: "reports-table", "aria-label": t("queueTitle") },
-    el("thead", {}, el("tr", {}, thTicket, thType, thStatus, thElapsed, thAction)),
+    el("thead", {}, el("tr", {}, thTicket, thStatus, thElapsed)),
     tbody
   );
 
@@ -107,7 +105,6 @@ export function createQueuePane({
   function render({ cases = [], detailsMap = {}, selectedCaseId = null, newCaseIds = new Set() }) {
     titleEl.textContent = t("queueTitle");
     thTicket.textContent = t("queueColTicket");
-    thType.textContent = t("queueColType");
     thStatus.textContent = t("queueColStatus");
     thElapsed.textContent = t("queueColReceived");
 
@@ -121,13 +118,23 @@ export function createQueuePane({
 
     clearNode(tbody);
     if (!sorted.length) {
-      tbody.appendChild(
-        el(
-          "tr",
-          {},
-          el("td", { colspan: "5", style: "padding:20px 10px;color:var(--ink-2);text-align:center;" }, t("queueEmpty"))
-        )
+      const emptyBox = el(
+        "div",
+        { className: "queue-empty-box" },
+        el("div", { className: "queue-empty-text" }, t("queueEmpty")),
+        typeof onCreateSample === "function"
+          ? el(
+              "button",
+              {
+                type: "button",
+                className: "underlined-action queue-sample-link",
+                onClick: onCreateSample,
+              },
+              t("createSampleCaseLink")
+            )
+          : null
       );
+      tbody.appendChild(el("tr", { className: "queue-empty-row" }, el("td", { colspan: "3" }, emptyBox)));
       return;
     }
 
@@ -138,19 +145,13 @@ export function createQueuePane({
       const humanId = formatHumanCaseId(item.case_id, item.desk);
       const isSelected = item.case_id === selectedCaseId;
       const isNew = newCaseIds.has(item.case_id);
-      const typeLabel = tags.length ? tags.join("/") : "--";
+      const typeLabel = tags.length ? tags.join(" · ") : "";
 
-      const openLink = el(
-        "button",
-        {
-          type: "button",
-          className: "underlined-action",
-          onClick: (evt) => {
-            evt.stopPropagation();
-            onSelectCase(item.case_id);
-          },
-        },
-        t("queueOpenCase")
+      const caseCell = el(
+        "td",
+        {},
+        el("div", { className: "queue-case-id" }, bdiMono(humanId)),
+        typeLabel ? el("div", { className: "queue-case-type" }, typeLabel) : null
       );
 
       const tr = el(
@@ -158,14 +159,27 @@ export function createQueuePane({
         {
           className: isNew ? "is-new" : "",
           "aria-selected": isSelected ? "true" : "false",
+          tabindex: "0",
           dataset: { caseId: item.case_id },
           onClick: () => onSelectCase(item.case_id),
+          onKeydown: (evt) => {
+            if (evt.key === "Enter" || evt.key === " ") {
+              evt.preventDefault();
+              onSelectCase(item.case_id);
+            }
+          },
         },
-        el("td", {}, bdiMono(humanId)),
-        el("td", { style: "font-size:0.8125rem;color:var(--ink-1);" }, typeLabel),
+        caseCell,
         el("td", {}, el("span", { className: statusChipClass(item.status) }, tStatus(item.status))),
-        el("td", {}, el("span", { className: "mono", style: "font-size:0.78rem;color:var(--ink-2);", dataset: { createdAt: item.created_at } }, formatElapsed(item.created_at, nowMs))),
-        el("td", { style: "text-align:end;" }, openLink)
+        el(
+          "td",
+          { style: "text-align:end;" },
+          el(
+            "span",
+            { className: "mono", style: "font-size:0.78rem;color:var(--ink-2);", dataset: { createdAt: item.created_at } },
+            formatElapsed(item.created_at, nowMs)
+          )
+        )
       );
       tbody.appendChild(tr);
     }

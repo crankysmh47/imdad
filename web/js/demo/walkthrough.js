@@ -128,7 +128,7 @@ export async function runSixtySecondDemo({
     action_id: uuid(),
   });
 
-  onStepNotice("Ready: review evidence, click Dispatch (or press A), then use 'Demo caller phrase' for the fire escalation.");
+  onStepNotice("Ready: review evidence, click Dispatch (or press A), then click 'Simulate call' for the fire escalation.");
   return created;
 }
 

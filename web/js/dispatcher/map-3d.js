@@ -100,7 +100,7 @@ export async function createMap3D({
     pitch: pitch3d ? 55 : 0,
     bearing: pitch3d ? -14 : 0,
     maxBounds: TWIN_CITIES_MAX_BOUNDS,
-    attributionControl: true,
+    attributionControl: { compact: true },
   });
 
   if (chrome) {

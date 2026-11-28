@@ -40,7 +40,7 @@ export function createAnalysisPane({
   onSetLocalPin = () => {},
   onHoverEvidence = () => {},
   onRefreshCase = () => {},
-  onRunDemo = () => {},
+  onClose = () => {},
 } = {}) {
   let overrideReasonText = "";
   let dispositionReasonText = "";
@@ -51,36 +51,40 @@ export function createAnalysisPane({
 
   const headTitle = el("h2", { className: "section-heading" }, t("analysisTitle"));
   const headBadge = el("span", { className: "status-chip status-chip-neutral mono hidden" }, "");
-  const head = el("div", { className: "analysis-head" }, headTitle, headBadge);
+  const closeBtn = el(
+    "button",
+    {
+      type: "button",
+      className: "btn btn-compact hidden",
+      "aria-label": t("closeCasePanel"),
+      title: t("closeCasePanel"),
+      onClick: () => onClose(),
+    },
+    icon("close", { size: 13 })
+  );
+  const headActions = el("div", { style: "display:flex;align-items:center;gap:6px;" }, headBadge, closeBtn);
+  const head = el("div", { className: "analysis-head" }, headTitle, headActions);
   const scroll = el("div", { className: "analysis-scroll" });
   const root = el("section", { className: "disp-pane disp-pane-right", "aria-label": t("analysisTitle") }, head, scroll);
 
   function render({ caseView = null, selectedUnitId = null, localPin = null, conflict = null, locatingTarget = null }) {
     headTitle.textContent = t("analysisTitle");
+    closeBtn.setAttribute("aria-label", t("closeCasePanel"));
+    closeBtn.setAttribute("title", t("closeCasePanel"));
     clearNode(scroll);
     currentTimerNode = null;
     currentCreatedAt = caseView?.created_at || null;
 
     if (!caseView) {
       headBadge.classList.add("hidden");
-      scroll.appendChild(
-        el(
-          "div",
-          { className: "analysis-section", style: "text-align:center;padding:24px 16px;" },
-          el("p", { style: "margin:0 0 12px;color:var(--ink-1);font-size:0.9rem;" }, t("selectCasePrompt")),
-          el(
-            "button",
-            { type: "button", className: "btn btn-amber", onClick: onRunDemo },
-            t("runDemo60")
-          )
-        )
-      );
+      closeBtn.classList.add("hidden");
       return;
     }
 
     const humanId = formatHumanCaseId(caseView.case_id, caseView.desk);
     headBadge.textContent = humanId;
     headBadge.classList.remove("hidden");
+    closeBtn.classList.remove("hidden");
 
     const assessment = caseView.assessment || null;
     const tags = assessment?.tags || [];
@@ -507,7 +511,7 @@ export function createAnalysisPane({
       scroll.appendChild(assignSec);
     }
 
-    // 6. Case disposition
+    // 6. Case disposition (collapsed by default unless already closed/referred)
     const dispInput = el("input", {
       type: "text",
       className: "input",
@@ -519,27 +523,27 @@ export function createAnalysisPane({
       },
     });
     const isClosedOrReferred = caseView.status === "closed" || caseView.status === "referred";
-    scroll.appendChild(
+    const dispDetails = el(
+      "details",
+      { className: "analysis-section" },
+      el("summary", { className: "analysis-section-head", style: "cursor:pointer;" }, el("span", {}, t("secondaryActions"))),
+      dispInput,
       el(
         "div",
-        { className: "analysis-section" },
-        el("div", { className: "analysis-section-head" }, el("span", {}, t("secondaryActions"))),
-        dispInput,
-        el(
-          "div",
-          { style: "display:flex;flex-wrap:wrap;gap:8px;" },
-          !isClosedOrReferred
-            ? el("button", { type: "button", className: "btn btn-compact", onClick: () => onDisposition("close", dispositionReasonText.trim()) }, t("closeCaseBtn"))
-            : null,
-          !isClosedOrReferred
-            ? el("button", { type: "button", className: "btn btn-compact", onClick: () => onDisposition("refer", dispositionReasonText.trim()) }, t("referCaseBtn"))
-            : null,
-          isClosedOrReferred
-            ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: () => onDisposition("reopen", dispositionReasonText.trim()) }, t("reopenCaseBtn"))
-            : null
-        )
+        { style: "display:flex;flex-wrap:wrap;gap:8px;" },
+        !isClosedOrReferred
+          ? el("button", { type: "button", className: "btn btn-compact", onClick: () => onDisposition("close", dispositionReasonText.trim()) }, t("closeCaseBtn"))
+          : null,
+        !isClosedOrReferred
+          ? el("button", { type: "button", className: "btn btn-compact", onClick: () => onDisposition("refer", dispositionReasonText.trim()) }, t("referCaseBtn"))
+          : null,
+        isClosedOrReferred
+          ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: () => onDisposition("reopen", dispositionReasonText.trim()) }, t("reopenCaseBtn"))
+          : null
       )
     );
+    if (isClosedOrReferred) dispDetails.open = true;
+    scroll.appendChild(dispDetails);
 
     // 7. Audit event history
     if (Array.isArray(caseView.events) && caseView.events.length) {
