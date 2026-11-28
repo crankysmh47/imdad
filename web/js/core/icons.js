@@ -7,6 +7,7 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const ICON_DEFS = {
+  check: [["polyline", { points: "5,12 10,17 19,8" }]],
   phone: [["path", { d: "M8 3H4c-1 0-1 2-1 3 0 8 7 15 15 15 1 0 3 0 3-1v-4l-5-2-2 2a13 13 0 0 1-6-6l2-2z" }]],
   // Minimal hairline pictograms (uniform 1.65px stroke)
   crash: [

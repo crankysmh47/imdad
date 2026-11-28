@@ -31,6 +31,7 @@ const toastRoot = document.getElementById("toast-root");
 let activeView = null;
 let activeRouteName = "";
 let flushingDraft = false;
+let submittedDraft = null;
 
 async function sendOfflineDraft() {
   const draft = safeJsonGet("ng.outbox", null, "sessionStorage");
@@ -40,6 +41,7 @@ async function sendOfflineDraft() {
   try {
     const { data } = await api.createCase(draft);
     setSession("caller", { case_id: data.case_id, token: data.caller_token, isTracking: false });
+    submittedDraft = { caseId: data.case_id, desk: draft.desk };
     navigate("caller", { replace: true });
   } catch {
     safeJsonSet("ng.outbox-unconfirmed", draft, "sessionStorage");
@@ -135,7 +137,9 @@ function mountRoute(routeInfo) {
       onOpenShortcuts: () => openShortcutsSheet(),
     });
   } else if (routeInfo.route === "caller") {
-    activeView = mountCallerView(appRoot, routeInfo);
+    const submittedReport = submittedDraft;
+    submittedDraft = null;
+    activeView = mountCallerView(appRoot, { ...routeInfo, submittedReport });
   } else if (routeInfo.route === "crew") {
     activeView = mountCrewView(appRoot);
   } else if (routeInfo.route === "credits" || routeInfo.route === "privacy" || routeInfo.route === "terms") {

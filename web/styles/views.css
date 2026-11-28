@@ -189,6 +189,70 @@ html[dir="rtl"] .landing-block-title {
 .voice-receipt p {
   margin: 4px 0 0;
 }
+
+.report-confirmation {
+  width: min(calc(100% - 32px), 25rem);
+  max-block-size: calc(100% - 32px);
+  padding: clamp(20px, 5vw, 32px);
+  border: 1px solid var(--rule-thick);
+  border-block-start: 3px solid var(--amber);
+  background: var(--bg-field);
+  color: var(--ink-0);
+  text-align: center;
+}
+
+.report-confirmation[open] {
+  animation: report-confirmation-in var(--dur-med) var(--ease-out) both;
+}
+
+.report-confirmation::backdrop {
+  background: rgb(17 42 39 / 55%);
+}
+
+.report-confirmation-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-block-end: 12px;
+  background: var(--safe-tint);
+  color: var(--safe);
+}
+
+.report-confirmation h2 {
+  margin: 0;
+  font: 700 clamp(1.9rem, 6vw, 2.375rem) / 1.25 var(--font-display);
+}
+
+.report-confirmation p {
+  margin: 8px 0 20px;
+  color: var(--ink-2);
+}
+
+.report-confirmation-ticket {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-block-end: 20px;
+  padding-block: 10px;
+  border-block: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+
+.report-confirmation .btn {
+  width: 100%;
+}
+
+[dir="rtl"] .report-confirmation h2 {
+  font-family: var(--font-urdu);
+  line-height: 1.9;
+}
+
+@keyframes report-confirmation-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .manual-report-link {
   align-self: start;
 }
@@ -196,8 +260,8 @@ html[dir="rtl"] .landing-block-title {
   width: 100%;
 }
 @media (min-width: 901px) {
-  .intake-contact-grid > .intake-form-col { grid-column: 2; grid-row: 1; }
-  .intake-contact-grid > :last-child { grid-column: 1; grid-row: 1; }
+  .intake-primary-grid > .intake-form-col { grid-column: 2; grid-row: 1; }
+  .intake-primary-grid > :last-child { grid-column: 1; grid-row: 1; }
 }
 
 .witness-row {
@@ -250,6 +314,29 @@ html[dir="rtl"] .landing-block-title {
 }
 
 /* Caller tracker timeline (sharp hairline steps) */
+.tracker-progress-fill {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  margin-block-end: 8px;
+  border: 0;
+  background: var(--bg-table-head);
+  color: var(--green-bar);
+}
+
+.tracker-progress-fill::-webkit-progress-bar {
+  background: var(--bg-table-head);
+}
+
+.tracker-progress-fill::-webkit-progress-value {
+  background: var(--green-bar);
+}
+
+.tracker-progress-fill::-moz-progress-bar {
+  background: var(--green-bar);
+}
+
 .tracker-steps {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

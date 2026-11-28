@@ -46,8 +46,17 @@ with sync_playwright() as playwright:
     expect(stop).to_be_visible()
     caller.wait_for_timeout(450)
     stop.click()
+    confirmation = caller.get_by_role("dialog", name="Report submitted")
+    expect(confirmation).to_be_visible(timeout=20000)
+    expect(confirmation.get_by_role("button", name="View report status")).to_be_focused()
+    confirmation.get_by_role("button", name="View report status").click()
+    expect(confirmation).to_be_hidden()
     expect(caller.get_by_text("Voice report received", exact=True)).to_be_visible(timeout=20000)
     expect(caller.locator('[aria-current="step"]')).to_contain_text("Received")
+    progress = caller.get_by_role("progressbar", name="Response progress")
+    expect(progress).to_be_visible()
+    expect(progress).to_have_attribute("value", "1")
+    assert progress.bounding_box()["y"] > caller.locator(".map-panel").bounding_box()["y"]
     expect(caller.get_by_text("Sharing live location", exact=True)).to_be_visible(timeout=12000)
     caller.wait_for_function("document.documentElement.scrollWidth <= innerWidth")
 
@@ -72,6 +81,7 @@ with sync_playwright() as playwright:
     crew.get_by_role("button", name="Share live location").click()
     expect(crew.get_by_text("Sharing live location", exact=True)).to_be_visible()
     expect(caller.get_by_text("Live crew location", exact=False)).to_be_visible()
+    expect(progress).to_have_attribute("value", "3")
     tracking = context.new_page()
     tracking.goto(caller.get_by_role("link", name="Open scoped tracking link").get_attribute("href"))
     expect(tracking.locator('[aria-current="step"]')).to_contain_text("Assigned")
@@ -84,5 +94,6 @@ with sync_playwright() as playwright:
     for action in ("depart", "arrive", "clear"):
         request("/crew/assignments/" + assignment["assignment_id"] + "/actions",
                 crew_session["token"], action=action, action_id=str(uuid4()))
+    expect(progress).to_have_attribute("value", "5")
     assert not errors, errors
     print("Recorded report, suggested scene, caller GPS, and private crew GPS passed.")

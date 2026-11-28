@@ -713,6 +713,7 @@ export function mountCallerView(container, routeInfo = {}) {
               if (!destroyed) {
                 setSession("caller", noteTicket);
                 renderTrackerShell();
+                showReportSubmitted(noteTicket.case_id, desk);
                 clearNote();
               }
             } catch (error) {
@@ -763,8 +764,8 @@ export function mountCallerView(container, routeInfo = {}) {
             const { data } = await api.createCase(request);
             if (destroyed) return;
             setSession("caller", { case_id: data.case_id, token: data.caller_token, isTracking: false });
-            pushToast({ message: `Report received: ${formatHumanCaseId(data.case_id, desk)}` });
             renderTrackerShell();
+            showReportSubmitted(data.case_id, desk);
           } catch (err) {
             formError = err.detail || err.message;
             errBanner.textContent = formError;
@@ -833,6 +834,29 @@ export function mountCallerView(container, routeInfo = {}) {
     });
     syncIntakeMapMarkers();
     syncIntakeReadouts();
+  }
+
+  function showReportSubmitted(caseId, reportDesk) {
+    const main = container.querySelector("#main-content");
+    const confirmation = el("dialog", {
+      className: "report-confirmation",
+      "aria-labelledby": "report-confirmation-title",
+      "aria-describedby": "report-confirmation-description",
+    },
+    el("form", { method: "dialog" },
+      el("span", { className: "report-confirmation-mark", "aria-hidden": "true" }, icon("check", { size: 28 })),
+      el("h2", { id: "report-confirmation-title" }, t("reportSubmitted")),
+      el("p", { id: "report-confirmation-description" }, t("reportSubmittedDetail")),
+      el("div", { className: "report-confirmation-ticket" },
+        el("span", {}, t("caseNumber")),
+        bdiMono(formatHumanCaseId(caseId, reportDesk))
+      ),
+      el("button", { type: "submit", className: "btn btn-green", autofocus: true }, t("viewReportStatus"))
+    ));
+    confirmation.addEventListener("close", () => confirmation.remove(), { once: true });
+    main.appendChild(confirmation);
+    main.focus();
+    confirmation.showModal();
   }
 
   function renderTrackerShell() {
@@ -1061,13 +1085,22 @@ export function mountCallerView(container, routeInfo = {}) {
             )
           )
         : null,
-      el(
-        "div",
-        { className: "tracker-steps", role: "list", "aria-label": "Case progress" },
-        ...TIMELINE_STEPS.map((stKey, idx) => {
-          const cls = idx < stepIdx ? "tracker-step is-done" : idx === stepIdx ? "tracker-step is-current" : "tracker-step";
-          return el("div", { className: cls, role: "listitem", "aria-current": idx === stepIdx ? "step" : null }, tStatus(stKey));
-        })
+      el("div", { className: "tracker-progress" },
+        stepIdx >= 0 ? el("progress", {
+          className: "tracker-progress-fill",
+          max: TIMELINE_STEPS.length,
+          value: stepIdx + 1,
+          "aria-label": t("caseProgress"),
+          "aria-valuetext": tStatus(cv.status),
+        }) : null,
+        el(
+          "div",
+          { className: "tracker-steps", role: "list", "aria-label": t("caseProgress") },
+          ...TIMELINE_STEPS.map((stKey, idx) => {
+            const cls = idx < stepIdx ? "tracker-step is-done" : idx === stepIdx ? "tracker-step is-current" : "tracker-step";
+            return el("div", { className: cls, role: "listitem", "aria-current": idx === stepIdx ? "step" : null }, tStatus(stKey));
+          })
+        )
       ),
       el(
         "div",
@@ -1282,6 +1315,10 @@ export function mountCallerView(container, routeInfo = {}) {
   }
 
   renderCurrent();
+  const submittedReport = routeInfo.submittedReport;
+  if (submittedReport && callerSession()?.case_id === submittedReport.caseId && !callerSession().isTracking) {
+    showReportSubmitted(submittedReport.caseId, submittedReport.desk);
+  }
 
   return {
     destroy() {

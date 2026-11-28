@@ -24,6 +24,7 @@ with sync_playwright() as playwright:
     expect(stop).to_be_visible()
     caller.wait_for_timeout(400)
     stop.click()
+    caller.get_by_role("button", name="View report status").click(timeout=20000)
     caller.wait_for_function("sessionStorage.getItem('ng_session_caller')")
     case_id = caller.evaluate("JSON.parse(sessionStorage.getItem('ng_session_caller')).case_id")
     other_tab = context.new_page()
