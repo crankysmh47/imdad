@@ -1,3 +1,4 @@
+import { voiceUrl } from "./api.js";
 import { capturePcmInput } from "./audio-capture.js";
 import { pcmEncoder } from "./voice.js";
 
@@ -151,9 +152,7 @@ function waveFile(chunks) {
 
 export function sendVoiceNote(caseId, token, chunks, signal) {
   return new Promise((resolve, reject) => {
-    const url = new URL("/api/v1/voice", location.href);
-    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(voiceUrl());
     let timer = setTimeout(
       () =>
         finish(new Error("Voice connection timed out. Retry the same ticket.")),

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+PROVIDER_USER_AGENT = "Nida-Grid/1.0"
 _ENV_LOADED = False
 
 
@@ -49,7 +50,7 @@ def resolve_llm_mode() -> tuple[str, str, str, str]:
             return (
                 "openai_compat",
                 "https://api.groq.com/openai/v1",
-                os.getenv("NIDA_LLM_MODEL", "llama-3.3-70b-versatile"),
+                os.getenv("NIDA_LLM_MODEL", "openai/gpt-oss-120b"),
                 groq_key,
             )
     if explicit == "openai_compat" or (explicit == "auto" and compat_key):
@@ -83,7 +84,7 @@ def resolve_asr_mode() -> tuple[str, str, str, str]:
             return (
                 "openai_compat",
                 "https://api.groq.com/openai/v1",
-                os.getenv("NIDA_ASR_MODEL", "whisper-large-v3-turbo"),
+                os.getenv("NIDA_ASR_MODEL", "whisper-large-v3"),
                 groq_key,
             )
     if explicit == "openai_compat" or (explicit == "auto" and compat_key):

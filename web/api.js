@@ -1,4 +1,13 @@
-/** Same-origin v1 HTTP client. Requests derive their origin from the serving page. */
+import { API_ORIGIN } from "./api-origin.js";
+
+const apiRoot = API_ORIGIN + "/api/v1";
+
+export function voiceUrl() {
+  const url = new URL(apiRoot + "/voice", location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url;
+}
+
 export class ApiError extends Error {
   constructor(message, status = 0, options) {
     super(message, options);
@@ -31,7 +40,7 @@ export async function api(path, token, body) {
   for (let attempt = 0; ; attempt++) {
     const timeout = AbortSignal.timeout(read ? 5200 : 22000);
     try {
-      const res = await fetch("/api/v1" + path, {
+      const res = await fetch(apiRoot + path, {
         method: read ? "GET" : "POST",
         headers,
         body: read ? undefined : JSON.stringify(body),

@@ -1,3 +1,4 @@
+import { voiceUrl } from "./api.js";
 import { capturePcmInput } from "./audio-capture.js";
 const RATE = 16000;
 
@@ -219,9 +220,7 @@ export function mountVoice(
   }
 
   function openSocket() {
-    const url = new URL("/api/v1/voice", location.href);
-    url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const connection = new WebSocket(url);
+    const connection = new WebSocket(voiceUrl());
     socket = connection;
     connection.binaryType = "arraybuffer";
     join.disabled = false;

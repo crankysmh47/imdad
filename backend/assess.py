@@ -8,7 +8,7 @@ import re
 import threading
 from urllib.request import Request, urlopen
 
-from backend.config import resolve_llm_mode
+from backend.config import PROVIDER_USER_AGENT, resolve_llm_mode
 
 ALLOWED_TAGS = ("crash", "medical", "fire", "other")
 ALLOWED_HAZARD_STATES = ("reported", "denied", "unknown")
@@ -122,8 +122,8 @@ def _extract_deterministic(caller_turns: list[dict]) -> dict:
     medical_pats = ["بے ہوش", "دل کا دورہ", "سانس", "خون بہہ", "مریض", "behosh", "heart attack", "medical", "unconscious", "bleeding"]
     injury_neg_pats = ["کوئی زخمی نہیں", "زخمی نہیں", "koi zakhmi nahin", "zakhmi nahi", "no one is injured", "no injury", "nobody injured", "uninjured"]
     injury_pos_pats = ["ایک شخص زخمی", "زخمی", "سکمی", "شدید زخمی", "چوٹ", "zakhmi", "injured"]
-    fire_neg_pats = ["کوئی آگ نہیں", "آگ نہیں", "آگ میں ہی لگی", "aag nahin", "aag nahi", "no fire", "not on fire"]
-    fire_pos_pats = ["آگ لگ گئی", "آگ لگی", "آگ", "شعلے", "aag lag", "caught fire", "on fire", "fire"]
+    fire_neg_pats = ["کوئی آگ نہیں", "آگ نہیں", "aag nahin", "aag nahi", "no fire", "not on fire"]
+    fire_pos_pats = ["آگ لگ گئی", "آگ لگی", "آگ لگ رہی", "آگ لگ چکی", "شعلے", "aag lag", "caught fire", "on fire", "fire"]
     trap_neg_pats = ["پھنسا نہیں", "پھنسے نہیں", "کوئی نہیں پھنسا", "phansa nahin", "not trapped"]
     trap_pos_pats = ["پھنسا", "پھنسے", "پھنس گیا", "دب گیا", "phansa", "trapped", "pinned"]
     non_em_pats = ["دفتر کے اوقات", "دفتر کے اوکات", "اوقات کار", "ٹائمنگ", "office hours", "working hours", "timings"]
@@ -290,7 +290,11 @@ def _call_llm(caller_turns: list[dict]) -> dict | None:
             req = Request(
                 f"{base_url}/chat/completions",
                 data=req_body,
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": PROVIDER_USER_AGENT,
+                },
                 method="POST",
             )
             with urlopen(req, timeout=4.0) as resp:

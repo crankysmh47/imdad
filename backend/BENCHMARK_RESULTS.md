@@ -17,3 +17,17 @@
 - **Islamabad top candidate**: `{'unit_id': 'ISB-A2', 'capability': 'ambulance', 'start': [73.0735, 33.7045], 'eta_seconds': 178, 'source': 'osrm'}`
 - **Crew `depart` -> Caller `en_route` lag**: `26.5 ms` (target <= 2000 ms)
 - **SRS Latency Targets Passed**: partials `4/5`, proposals `4/5`
+
+## Groq deployment check, 28 November 2026
+
+Replayed the same five synthetic Urdu calls at normal audio speed through a local server using Groq Whisper Large V3 and GPT-OSS 120B. Both Rawalpindi and Islamabad returned live OSRM estimates.
+
+| Call | First partial | Proposal | Verified outcome |
+| --- | ---: | ---: | --- |
+| Faizabad crash and injury | 3.92 s | 2.92 s | Ambulance |
+| Follow-up vehicle fire | 1.41 s | 2.24 s | Ambulance and fire after dispatcher review |
+| Crash with explicit fire denial | 2.21 s | 1.75 s | Fire denied, ambulance only |
+| Office hours question | 1.41 s | 1.40 s | Non-emergency review |
+| Islamabad unconscious person | 2.52 s | 2.50 s | Ambulance |
+
+Four of five partials and five of five proposals met their targets. The first call's transcript misspelled Faizabad while retaining the collision and injury. A crew departure appeared in the next caller API read in 7.5 ms in one local trial. Repeat the timing tests on the hosted backend with live speakers and phones.

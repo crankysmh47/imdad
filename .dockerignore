@@ -1,8 +1,9 @@
 .venv/
+.vercel/
 __pycache__/
 *.py[cod]
 .git/
-.env
+.env*
 *.db*
 *.sqlite*
 *.wav

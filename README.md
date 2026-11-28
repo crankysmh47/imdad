@@ -9,7 +9,7 @@ Nida-Grid is a training prototype for dispatch desks in Rawalpindi and Islamabad
 - [Parallel build plan](docs/BUILD.md) sets the current owners and milestones. It supersedes the ownership and integration seam on pages 6–7 of the Word project guide.
 - [Integration contract](contracts/v1.md) defines the shared HTTP and audio interface.
 
-## Run the starter
+## Run locally
 
 Use Python 3.11 or newer. From the repo root on Windows:
 
@@ -19,14 +19,40 @@ python -m venv .venv
 .\.venv\Scripts\python run.py
 ```
 
-On macOS or Linux use `.venv/bin/python` in place of the Windows executable. Open http://127.0.0.1:8000. The starter serves a contract console and an in-memory mock API. The worked example creates a typed report, confirms it, assigns a unit and advances the crew. Use separate caller, desk and crew clients for frontend development. The console includes the fixture credentials.
+On macOS or Linux use `.venv/bin/python` in place of the Windows executable. Open http://127.0.0.1:8000 and choose **Run the 60-second demo**. Enter the fixture passcode `fixture`. The app serves the three role views and a demo API that uses scripted Urdu transcripts and an in-memory store.
 
-The frontend runs entirely against the mock with **zero provider keys**. The backend can be built using HTTP clients, the contract console and the checked-in smoke check, independently of the frontend branch.
+For the live SQLite backend, copy `.env.example` to `.env` if needed and set `NIDA_PASSCODE` and `GROQ_API_KEY`. Keep the key in the backend environment. Start the backend and frontend together with:
+
+```powershell
+.\.venv\Scripts\python run.py --live --port 8001
+```
+
+Open http://127.0.0.1:8001. Use separate browser sessions for the caller, dispatcher and crew. Dispatcher IDs are `rawalpindi` and `islamabad`. Sign in as crew with the assigned unit ID. Follow the [Faizabad walkthrough](web/DEMO.md) for the spoken crash and fire escalation.
+
+## Verify the app
 
 ```powershell
 .\.venv\Scripts\python checks/smoke.py
+.\.venv\Scripts\python backend/verify.py
+node web/tests/client.mjs
 ```
 
-The final backend will start with `python run.py --live`, serving the same `web/` and `/api/v1` from one origin. The fallback command above is for loopback fixture development. Agency integrations and WhatsApp are simulations in both modes. Provider keys for speech and the LLM belong on the backend.
+The [walkthrough](web/DEMO.md) also lists the Chrome tests. Agency integrations and WhatsApp are simulated in both modes.
 
-The repository is private for team development. The CYE submission plan requires a public source link and a working deployment at submission. Review the repo contents and switch visibility when the team is ready to submit. [CYE rulebook](https://www.capitalyouthexpo.com/rulebooks/04-hackathon.pdf)
+## Deploy separately
+
+On Hugging Face, create a Docker Space and upload `Dockerfile`, `requirements.txt`, `run.py` and `backend/`. Use [the Space card](deploy/space/README.md) as its root `README.md`. Exclude caches, databases and environment files. Set `GROQ_API_KEY` and `NIDA_PASSCODE` as Space secrets. Set `NIDA_API_ONLY=1` and `NIDA_FRONTEND_ORIGINS` to the Vercel production origin as Space variables. Use `/api/v1/health` to check readiness. The default Docker filesystem is ephemeral on Spaces.
+
+Build and deploy the static frontend from the repository root with the Vercel CLI:
+
+```powershell
+$stage = node deploy/vercel.mjs https://your-space.hf.space
+vercel link --cwd $stage --project nida-grid --yes
+vercel deploy --cwd $stage --prebuilt --prod --yes
+```
+
+The browser connects to the configured backend for both HTTPS requests and voice WebSockets. The public frontend package contains the backend URL and static assets.
+
+## External libraries and services
+
+The app uses FastAPI and Uvicorn, Python's SQLite bindings, Groq for Whisper Large V3 and GPT-OSS 120B, and OSRM for driving estimates. The map uses Leaflet with OpenStreetMap data from OpenFreeMap and OpenMapTiles. See [frontend attributions](web/ATTRIBUTIONS.md) for the map and font licenses.

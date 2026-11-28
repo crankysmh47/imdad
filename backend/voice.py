@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from backend.assess import assess_turns
-from backend.config import resolve_asr_mode
+from backend.config import PROVIDER_USER_AGENT, resolve_asr_mode
 from backend.db import add_turn_tx, db_conn, identity_from_token, pick_case_row
 
 PEERS: dict[tuple[str, str], WebSocket] = {}
@@ -109,7 +109,11 @@ def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial
         req = Request(
             f"{base_url}/audio/transcriptions",
             data=body,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": ctype},
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": ctype,
+                "User-Agent": PROVIDER_USER_AGENT,
+            },
             method="POST",
         )
         with urlopen(req, timeout=8.0) as resp:
@@ -160,6 +164,13 @@ def transcribe_pcm_16k(pcm_bytes: bytes, prior_turn_count: int = 0, fast_partial
 
 
 async def handle_voice(ws: WebSocket) -> None:
+    origin = ws.headers.get("origin")
+    origins = getattr(ws.app.state, "frontend_origins", ())
+    if origin and origins:
+        scheme = "https" if ws.url.scheme == "wss" else "http"
+        if origin != f"{scheme}://{ws.url.netloc}" and origin not in origins:
+            await ws.close(code=1008)
+            return
     await ws.accept()
     connection: tuple[str, str] | None = None
     partial_task: asyncio.Task | None = None
@@ -194,7 +205,10 @@ async def handle_voice(ws: WebSocket) -> None:
 
         async def _emit_partial(snapshot: bytes) -> None:
             nonlocal last_partial_text
-            text = await asyncio.to_thread(transcribe_pcm_16k, snapshot, 0, True)
+            try:
+                text = await asyncio.to_thread(transcribe_pcm_16k, snapshot, 0, True)
+            except (OSError, ValueError):
+                return
             peer_sock = PEERS.get((case_id, other))
             if active and text and text != last_partial_text and peer_sock is not None:
                 last_partial_text = text
@@ -251,7 +265,17 @@ async def handle_voice(ws: WebSocket) -> None:
                                 (case_id,),
                             ).fetchone()[0]
                         )
-                    transcript = await asyncio.to_thread(transcribe_pcm_16k, bytes(pcm_buffer), prior_count, False)
+                    try:
+                        transcript = await asyncio.to_thread(
+                            transcribe_pcm_16k, bytes(pcm_buffer), prior_count, False
+                        )
+                    except (OSError, ValueError):
+                        pcm_buffer.clear()
+                        await ws.send_json({
+                            "type": "error",
+                            "detail": "Transcription is unavailable. Rejoin voice to retry or send a typed report.",
+                        })
+                        continue
                     if transcript:
                         if not last_partial_text and peer is not None:
                             await peer.send_json({"type": "partial", "text": transcript[:24]})

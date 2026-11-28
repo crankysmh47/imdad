@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { pcmEncoder } from "../voice.js";
 import { caseReference } from "../ui.js";
-import { api, cancelReads, trackingPath } from "../api.js";
+import { api, cancelReads, trackingPath, voiceUrl } from "../api.js";
 
 for (const rate of [8000, 16000, 44100, 48000]) {
   const encode = pcmEncoder(rate);
@@ -17,6 +17,7 @@ assert.notEqual(
 );
 assert.equal(caseReference("NG-example", "rawalpindi"), "NG-example");
 globalThis.location = new URL("https://nida.test/");
+assert.equal(voiceUrl().href, "wss://nida.test/api/v1/voice");
 assert.equal(
   trackingPath("/?track=test&case=test#caller"),
   "/?track=test&case=test#caller",
