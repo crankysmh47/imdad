@@ -6,7 +6,7 @@ Last verified: 2026-11-28 (Design restoration in progress)
 - [x] **DONE** Step 0: Safety backup branch `backup/before-design-restore` + `web/DESIGN_RESTORE.md` audit table
 - [x] **DONE** Step (a): Exact `web/styles/tokens.css`, vendored `Barlow` + `Barlow Condensed` + `Courier Prime` + `Noto Nastaliq Urdu`, `@maplibre/maplibre-gl-leaflet`, `map-style-brand-2d.json`, `map-style-brand-3d.json`, `brand-map-2d.js`
 - [x] **DONE** Step (b): Global shell (topbar, breadcrumb/PKT clock row, footer) + restrained `icons.js` + `base.css` + `router.js` + `i18n.js`
-- [ ] **TODO** Step (c): Landing page (`Nida-Grid`) split layout restoration
+- [x] **DONE** Step (c): Landing page (`Nida-Grid`) split layout restoration (`landing-view.js`, `views.css`)
 - [ ] **TODO** Step (d): Civilian page (`Report an incident` + Voice message / Talk to rescue + 5 chips + tracker)
 - [ ] **TODO** Step (e): Dispatcher page head + `Incoming reports` queue table + staff login
 - [ ] **TODO** Step (f): Crew mobile, Legal, and Credits pages inside restored shell

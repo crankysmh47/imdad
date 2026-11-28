@@ -1,198 +1,137 @@
 /**
- * Shared light-theme header/footer + Landing View (#) for Nida-Grid.
+ * Restored Landing View ("Nida-Grid") matching the original split screenshot:
+ * - Sentence-case heading "Nida-Grid" + subtitle
+ * - One soft-amber "Run the 60-second demo" button directly under subtitle (+ inline plain status line)
+ * - Left stacked deep-green blocks ("Rescue Team" #21463E + "Civilian" #163631)
+ * - Right large muted Twin Cities map with "Rawalpindi / Islamabad · © OpenStreetMap · OpenFreeMap" strip
  */
 
 import { el, clearNode } from "../core/utils.js";
-import { icon } from "../core/icons.js";
 import { t } from "../core/i18n.js";
-import { getState, updateLang, toggleReducedMotion } from "../core/store.js";
+import { getState } from "../core/store.js";
 import { navigate } from "../core/router.js";
+import { initBrandLeafletMap } from "../core/brand-map-2d.js";
 import { runSixtySecondDemo } from "../demo/walkthrough.js";
-
-export function renderSharedHeader(activeRoute, onRerender) {
-  const st = getState();
-  const modeLabel = !st.health.online
-    ? t("modeOffline")
-    : st.health.mode === "live"
-    ? t("modeLive")
-    : t("modeFixture");
-
-  const navItems = [
-    ["caller", t("navCaller")],
-    ["dispatcher", t("navDispatcher")],
-    ["crew", t("navCrew")],
-    ["credits", t("navCredits")],
-  ];
-
-  const ribbon = el(
-    "div",
-    { className: "demo-ribbon" },
-    el("span", {}, t("trainingBanner")),
-    el("span", { className: "mono" }, modeLabel)
-  );
-
-  const header = el(
-    "header",
-    { className: "app-header" },
-    el(
-      "div",
-      { className: "app-header-inner" },
-      el("a", { href: "#", className: "brand-link" }, icon("logo", { size: 22 }), t("appName")),
-      el(
-        "nav",
-        { className: "app-nav", "aria-label": "Primary navigation" },
-        ...navItems.map(([route, label]) =>
-          el(
-            "a",
-            {
-              href: `#${route}`,
-              className: "nav-link",
-              "aria-current": activeRoute === route ? "page" : null,
-            },
-            label
-          )
-        ),
-        el(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-compact btn-ghost",
-            style: "color:#ECE8DD;border-color:rgba(236,232,221,0.28);",
-            onClick: () => {
-              toggleReducedMotion();
-              if (onRerender) onRerender();
-            },
-          },
-          st.reducedMotion ? t("reduceMotionOn") : t("reduceMotion")
-        ),
-        el(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-compact btn-primary",
-            onClick: () => {
-              updateLang(st.lang === "en" ? "ur" : "en");
-              if (onRerender) onRerender();
-            },
-          },
-          t("langToggle")
-        )
-      )
-    )
-  );
-
-  const emergencyBar = el(
-    "a",
-    { className: "emergency-strip", href: "tel:1122" },
-    icon("phone", { size: 16 }),
-    el("span", {}, t("call1122"))
-  );
-
-  const wrap = document.createDocumentFragment();
-  wrap.append(ribbon, header, emergencyBar);
-  return wrap;
-}
-
-export function renderSharedFooter() {
-  return el(
-    "footer",
-    { className: "app-footer" },
-    el(
-      "div",
-      { className: "app-footer-inner" },
-      el("span", {}, "Nida-Grid Training Prototype (Rawalpindi & Islamabad)"),
-      el(
-        "div",
-        { style: "display:flex;gap:16px;flex-wrap:wrap;" },
-        el("a", { href: "#credits" }, t("navCredits")),
-        el("a", { href: "#privacy" }, t("navPrivacy")),
-        el("a", { href: "#terms" }, t("navTerms"))
-      )
-    )
-  );
-}
+import { renderShell } from "./shell.js";
 
 export function mountLandingView(container) {
-  function draw() {
-    clearNode(container);
-    const st = getState();
+  let destroyed = false;
+  let shellHandle = null;
+  let mapHandle = null;
 
+  function teardown() {
+    if (mapHandle) {
+      mapHandle.destroy();
+      mapHandle = null;
+    }
+    if (shellHandle) {
+      shellHandle.destroy();
+      shellHandle = null;
+    }
+  }
+
+  function draw() {
+    teardown();
+    clearNode(container);
+
+    const st = getState();
+    shellHandle = renderShell({
+      activeTab: "",
+      breadcrumb: t("bcLanding"),
+      onLangChange: draw,
+      onMotionChange: draw,
+    });
+
+    const demoStatusEl = el("span", { className: "landing-demo-status", role: "status", "aria-live": "polite" }, "");
     const demoBtn = el(
       "button",
       {
         type: "button",
-        className: "btn btn-primary",
+        className: "btn btn-amber",
         onClick: async () => {
           demoBtn.disabled = true;
           try {
             if (st.health.mode === "fixture") {
-              await runSixtySecondDemo();
+              await runSixtySecondDemo({
+                onStepNotice: (msg) => {
+                  demoStatusEl.textContent = `Demo data: ${msg}`;
+                },
+              });
             }
-            navigate("dispatcher");
+            if (!destroyed) navigate("dispatcher");
           } catch {
-            navigate("dispatcher");
+            if (!destroyed) navigate("dispatcher");
           } finally {
             demoBtn.disabled = false;
           }
         },
       },
-      icon("play", { size: 16 }),
       t("runDemo60")
     );
 
-    const hero = el(
-      "section",
-      { className: "hero-block" },
+    const head = el(
+      "div",
+      { className: "landing-head" },
+      el("h1", { className: "page-title page-title-hero" }, t("landingTitle")),
+      el("p", { className: "page-subtitle" }, t("landingLead")),
+      el("div", { className: "landing-demo-row" }, demoBtn, demoStatusEl)
+    );
+
+    const leftStack = el(
+      "div",
+      { className: "landing-left-stack" },
       el(
-        "div",
-        { style: "display:flex;flex-direction:column;gap:14px;" },
-        el("span", { className: "chip chip-amber", style: "width:fit-content;" }, "TRAINING DEMO"),
-        el("h1", { className: "display-title", style: "margin:0;font-size:2.2rem;" }, t("landingTitle")),
-        el("p", { style: "margin:0;color:var(--ink-1);max-width:56ch;" }, t("landingLead")),
-        el(
-          "div",
-          { style: "display:flex;flex-wrap:wrap;gap:10px;padding-top:4px;" },
-          demoBtn,
-          el("a", { href: "#caller", className: "btn" }, t("openCaller")),
-          el("a", { href: "#dispatcher", className: "btn" }, t("openDispatcher"))
-        )
+        "section",
+        { className: "landing-block landing-block-rescue", "aria-label": t("landingRescueTitle") },
+        el("h2", { className: "landing-block-title" }, t("landingRescueTitle")),
+        el("p", { className: "landing-block-desc" }, t("landingRescueDesc")),
+        el("a", { href: "#dispatcher", className: "landing-block-link" }, t("landingRescueLink"))
       ),
       el(
-        "div",
-        { className: "surface-sub", style: "display:flex;flex-direction:column;gap:8px;justify-content:center;" },
-        el("div", { className: "display-title", style: "font-size:1rem;color:var(--ink-1);" }, "FAIZABAD DEMO PHRASE"),
-        el("div", { className: "urdu-transcript", dir: "rtl", lang: "ur", style: "font-size:1.15rem;" }, "فیض آباد پل کے قریب گاڑی اور موٹر سائیکل ٹکرائی ہیں۔ ایک شخص زخمی ہے۔"),
-        el("div", { style: "font-size:12px;color:var(--ink-2);" }, "Fixture passcode: ", el("bdi", { className: "mono" }, "fixture"), " | Desks: ", el("bdi", { className: "mono" }, "rawalpindi, islamabad"))
+        "section",
+        { className: "landing-block landing-block-civilian", "aria-label": t("landingCivilianTitle") },
+        el("h2", { className: "landing-block-title" }, t("landingCivilianTitle")),
+        el("p", { className: "landing-block-desc" }, t("landingCivilianDesc")),
+        el("a", { href: "#caller", className: "landing-block-link" }, t("landingCivilianLink"))
       )
     );
 
-    const roles = el(
-      "section",
-      { className: "role-list", "aria-label": "Role views" },
+    const mapCanvas = el("div", { className: "landing-map-canvas", "aria-label": "Twin Cities map" });
+    const mapWrap = el(
+      "div",
+      { className: "landing-map-wrap" },
+      mapCanvas,
       el(
         "div",
-        { className: "role-row" },
-        el("div", {}, el("h2", { className: "display-title", style: "margin:0 0 4px;font-size:1.25rem;" }, t("navCaller")), el("p", { style: "margin:0;font-size:14px;color:var(--ink-1);" }, t("roleCallerDesc"))),
-        el("a", { href: "#caller", className: "btn" }, t("openCaller"))
-      ),
-      el(
-        "div",
-        { className: "role-row" },
-        el("div", {}, el("h2", { className: "display-title", style: "margin:0 0 4px;font-size:1.25rem;" }, t("navDispatcher")), el("p", { style: "margin:0;font-size:14px;color:var(--ink-1);" }, t("roleDispatcherDesc"))),
-        el("a", { href: "#dispatcher", className: "btn btn-primary" }, t("openDispatcher"))
-      ),
-      el(
-        "div",
-        { className: "role-row" },
-        el("div", {}, el("h2", { className: "display-title", style: "margin:0 0 4px;font-size:1.25rem;" }, t("navCrew")), el("p", { style: "margin:0;font-size:14px;color:var(--ink-1);" }, t("roleCrewDesc"))),
-        el("a", { href: "#crew", className: "btn" }, t("openCrew"))
+        { className: "landing-map-attr" },
+        "Rawalpindi / Islamabad · ",
+        el("a", { href: "https://www.openstreetmap.org/copyright", target: "_blank", rel: "noopener" }, "© OpenStreetMap"),
+        " · ",
+        el("a", { href: "https://openfreemap.org", target: "_blank", rel: "noopener" }, "OpenFreeMap")
       )
     );
 
-    const main = el("main", { className: "page-shell", id: "main-content", tabindex: "-1" }, hero, roles);
-    container.append(renderSharedHeader("", draw), main, renderSharedFooter());
+    const split = el("div", { className: "landing-split" }, leftStack, mapWrap);
+    const main = el("main", { className: "page-container", id: "main-content", tabindex: "-1" }, head, split);
+
+    container.append(shellHandle.topbar, shellHandle.subbar, main, shellHandle.footer);
+
+    mapHandle = initBrandLeafletMap(mapCanvas, {
+      center: [33.662, 73.065],
+      zoom: 11.4,
+      zoomControl: false,
+      scaleControl: false,
+      attributionControl: false,
+      interactive: true,
+    });
   }
 
   draw();
-  return { destroy() {} };
+
+  return {
+    destroy() {
+      destroyed = true;
+      teardown();
+    },
+  };
 }
