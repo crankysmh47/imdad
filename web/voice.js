@@ -1,3 +1,4 @@
+import { capturePcmInput } from "./audio-capture.js";
 const RATE = 16000;
 
 // Average samples over each output interval, carrying fractional intervals
@@ -60,7 +61,7 @@ export function mountVoice(
   const events = new AbortController();
   const listen = (node, name, fn) =>
     node.addEventListener(name, fn, { signal: events.signal });
-  let socket, audio, stream, input, processor, silent, encode;
+  let socket, audio, stream, disconnectInput, encode;
   let live = true,
     ready = false,
     held = false,
@@ -80,15 +81,14 @@ export function mountVoice(
   }
 
   function play(buffer) {
+    if (!buffer.byteLength || buffer.byteLength % 2) return;
+    onSignal?.(buffer, "remote");
     if (
       !audio ||
       recording ||
-      audio.state !== "running" ||
-      !buffer.byteLength ||
-      buffer.byteLength % 2
+      audio.state !== "running"
     )
       return;
-    onSignal?.(buffer, "remote");
     const data = new DataView(buffer);
     const clip = audio.createBuffer(1, data.byteLength / 2, RATE);
     const channel = clip.getChannelData(0);
@@ -122,12 +122,10 @@ export function mountVoice(
 
   function stopMicrophone() {
     release();
-    if (processor) processor.onaudioprocess = null;
-    processor?.disconnect();
-    input?.disconnect();
-    silent?.disconnect();
+    disconnectInput?.();
+    disconnectInput = null;
     stream?.getTracks().forEach((track) => track.stop());
-    stream = processor = input = silent = null;
+    stream = null;
   }
 
   async function press() {
@@ -156,14 +154,7 @@ export function mountVoice(
         }
         stream = acquired;
         for (const track of stream.getAudioTracks()) track.enabled = false;
-        input = audio.createMediaStreamSource(stream);
-        processor = audio.createScriptProcessor(1024, 1, 1);
-        silent = audio.createGain();
-        silent.gain.value = 0;
-        input.connect(processor);
-        processor.connect(silent);
-        silent.connect(audio.destination);
-        processor.onaudioprocess = (event) => {
+        const disconnect = await capturePcmInput(audio, stream, (samples) => {
           if (!recording || socket?.readyState !== WebSocket.OPEN) return;
           if (socket.bufferedAmount > 256000) {
             release();
@@ -171,10 +162,16 @@ export function mountVoice(
               "Connection slow. Pause, then repeat your last phrase.";
             return;
           }
-          const pcm = encode(event.inputBuffer.getChannelData(0));
+          const pcm = encode(samples);
+          if (!pcm.byteLength) return;
           socket.send(pcm);
           onSignal?.(pcm, "local");
-        };
+        });
+        if (!live || version !== generation || !ready) {
+          disconnect();
+          return;
+        }
+        disconnectInput = disconnect;
       }
       await audio.resume();
       if (!live || !ready || version !== generation) return;

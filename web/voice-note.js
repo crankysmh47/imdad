@@ -1,3 +1,4 @@
+import { capturePcmInput } from "./audio-capture.js";
 import { pcmEncoder } from "./voice.js";
 
 export function voiceNote(el, onState) {
@@ -5,16 +6,17 @@ export function voiceNote(el, onState) {
     <div class="note-controls">
       <button type="button" data-record>Record message</button>
       <button type="button" data-reset hidden>Discard recording</button>
-      <audio controls hidden aria-label="Preview voice message"></audio>
+      <progress value="0" max="1" aria-label="Microphone level" hidden></progress><audio controls hidden aria-label="Preview voice message"></audio>
     </div>
     <p class="fine muted" role="status">Record up to 40 seconds.</p>`;
   const record = el.querySelector("[data-record]");
   const reset = el.querySelector("[data-reset]");
   const player = el.querySelector("audio");
+  const level = el.querySelector("progress");
   const status = el.querySelector("[role=status]");
   let context,
     stream,
-    processor,
+    disconnectInput,
     timer,
     url,
     chunks = [],
@@ -24,12 +26,14 @@ export function voiceNote(el, onState) {
 
   function closeInput() {
     active = false;
+    level.hidden = true;
+    level.value = 0;
     clearTimeout(timer);
-    if (processor) processor.onaudioprocess = null;
-    processor?.disconnect();
+    disconnectInput?.();
+    disconnectInput = null;
     stream?.getTracks().forEach((track) => track.stop());
     context?.close().catch(() => {});
-    processor = stream = context = null;
+    stream = context = null;
   }
 
   function discard() {
@@ -84,16 +88,19 @@ export function voiceNote(el, onState) {
       await context.resume();
       if (disposed || version !== captureVersion) return;
       const encoder = pcmEncoder(context.sampleRate);
-      const input = context.createMediaStreamSource(stream);
-      processor = context.createScriptProcessor(2048, 1, 1);
-      const mute = context.createGain();
-      mute.gain.value = 0;
-      input.connect(processor);
-      processor.connect(mute);
-      mute.connect(context.destination);
-      processor.onaudioprocess = (event) => {
-        if (active) chunks.push(encoder(event.inputBuffer.getChannelData(0)));
-      };
+      const disconnect = await capturePcmInput(context, stream, (samples) => {
+        if (!active) return;
+        chunks.push(encoder(samples));
+        let peak = 0;
+        for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+        level.value = peak;
+      });
+      if (disposed || version !== captureVersion) {
+        disconnect();
+        return;
+      }
+      disconnectInput = disconnect;
+      level.hidden = false;
       active = true;
       record.textContent = "Stop recording";
       status.textContent = "Recording";
