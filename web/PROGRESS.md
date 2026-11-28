@@ -1,6 +1,6 @@
 # Nida-Grid Frontend Progress Ledger (`track/frontend`)
 
-Last verified: 2026-11-28
+Last verified: 2026-11-28 (Post browser re-verification, 0 console errors)
 
 ## Resume Audit Findings
 - Branch: `track/frontend` started at commit `946ec15` with zero prior frontend commits, clean working tree, no stashes.
@@ -11,38 +11,42 @@ Last verified: 2026-11-28
 ## Section C — Baseline Frontend Scope
 
 ### Milestone 1: Design System, Shared Components & Caller Intake
-- [x] **DONE** Design tokens (`web/styles/tokens.css`, `web/styles/base.css`)
-- [x] **DONE** Vendored libraries & fonts under `web/vendor/` (Leaflet 1.9.4, MapLibre GL JS 4.7.1, Barlow Condensed, IBM Plex Sans, IBM Plex Mono, Noto Nastaliq Urdu + licenses & `web/ATTRIBUTIONS.md`)
+- [x] **DONE** Design tokens (`web/styles/tokens.css`, `web/styles/base.css`) — deep green, amber, warm off-white, rust-red marker, sharp corners, Barlow Condensed / IBM Plex Sans / IBM Plex Mono / Noto Nastaliq Urdu, 120/200/320ms motion, 5+ dark ops tonal steps
+- [x] **DONE** Vendored libraries & fonts under `web/vendor/` (Leaflet 1.9.4, MapLibre GL JS 4.7.1, 30 local woff2 font subsets + licenses & `web/ATTRIBUTIONS.md`)
 - [x] **DONE** Core architecture modules (`api.js`, `store.js`, `router.js`, `i18n.js`, `icons.js`, `utils.js`)
-- [x] **DONE** Custom incident tiles with inline SVG pictograms and radiogroup semantics (`caller-view.js`)
-- [x] **DONE** Caller report form wired to `/api/v1/cases` (incident type, details, desk auto-suggestion from pin + manual override, scene pin, witness pin, Leaflet 2D map, submit, success state with human case number)
+- [x] **DONE** Custom incident tiles with original inline SVG pictograms and `radiogroup` semantics (`caller-view.js`)
+- [x] **DONE** Caller report form wired to `/api/v1/cases` (incident type, details, desk auto-suggestion from pin + manual override, scene pin, witness pin, Leaflet 2D map, submit, success state with human case number, clean form reset)
 - [x] **DONE** Caller validation, double-submit protection, error mapping, persistent tappable "Life-threatening emergency? Call 1122", Urdu RTL across caller flow
 
 ### Milestone 2: Staff Auth, Dispatcher Core & Voice Transport
 - [x] **DONE** Staff login & session handling (`POST /api/v1/session`, 401 expiry recovery, desk/crew role guards)
-- [x] **DONE** Dispatcher queue with elapsed timers, urgency sort, new-case highlight (`queue-pane.js`)
-- [x] **DONE** Case detail with evidence quotes, provisional vs final Urdu transcript, ranked units, confirm pin, approve, manual override with reason, close/refer/reopen (`analysis-pane.js`)
-- [x] **DONE** Voice push-to-talk (16 kHz mono signed 16-bit LE PCM over `/api/v1/voice`, AudioWorklet + ScriptProcessor fallback, gapless 16 kHz playback, reconnect) (`web/js/audio/*`)
-- [x] **DONE** Keyboard shortcuts (`A`, `Up`/`Down`, `Cmd/Ctrl+K` command palette, `?` shortcut sheet, `Space` PTT)
+- [x] **DONE** Dispatcher queue with live elapsed timers, urgency sort, new-case highlight (`queue-pane.js`)
+- [x] **DONE** Case detail with linked evidence quotes, provisional vs final Urdu transcript, ranked units, confirm pin, approve, manual override with reason, close/refer/reopen (`analysis-pane.js`)
+- [x] **DONE** Voice push-to-talk (16 kHz mono signed 16-bit LE PCM over `/api/v1/voice`, AudioWorklet + ScriptProcessor fallback, gapless 16 kHz playback, backoff reconnect) (`web/js/audio/*`)
+- [x] **DONE** Keyboard shortcuts (`A`, `Up`/`Down`, `Cmd/Ctrl+K` command palette, `?` shortcut sheet, `Space` PTT, `Escape` skip/close)
 
 ### Milestone 3: Crew Mobile View, Caller Tracker & Conflicts
 - [x] **DONE** Mobile crew view (`#crew`): login by crew ID, assignment card, Leaflet route map, hazards, accept/decline, status progression (`acknowledge -> depart -> arrive -> clear`), busy-unit state (`crew-view.js`)
-- [x] **DONE** Caller live tracker (`/?track=...&case=...#caller`): timeline, ETA, Leaflet map, clearly labeled simulated WhatsApp preview, refresh persistence, reconnect prompt (`caller-view.js`)
-- [x] **DONE** Conflict states (declined, unit busy, simultaneous action / 409, stale revision, expired 401) with clear inline recovery actions
+- [x] **DONE** Caller live tracker (`/?track=...&case=...#caller`): 5-stage timeline, ETA, Leaflet map, clearly labeled simulated WhatsApp preview, refresh persistence, reconnect prompt (`caller-view.js`)
+- [x] **DONE** Conflict states (declined, unit busy, simultaneous action / 409, stale revision, expired 401) with inline explanations and recovery actions
 
 ### Milestone 4: Demo, Legal, Credits & Polish
 - [x] **DONE** Repeatable 60-second / 2-minute demo walkthrough for Faizabad crash -> ambulance -> fire -> fire unit scenario (`web/js/demo/walkthrough.js`)
 - [x] **DONE** Credits & `web/ATTRIBUTIONS.md`, Privacy page (`#privacy`), Demo Terms page (`#terms`), Credits page (`#credits`) (`legal-views.js`)
-- [ ] **PARTIAL** Responsive pass (360, 390, 768, 1024, 1440, 2560), keyboard-only, English & Urdu RTL, reduced motion — implemented in CSS/JS, live browser verification next
+- [x] **DONE** Responsive & RTL browser verification (1440x900 desktop, 390x844 & 360x780 mobile with zero horizontal overflow, English & Urdu RTL, reduced motion toggle, 0 console errors)
 
 ---
 
 ## Section E — Dispatcher Page Rebuild (Priority Order D.3a–D.3h)
-- [x] **DONE** **E.3a** Page layout & resizable panes (`dispatcher-view.js`, `dispatcher.css`)
-- [x] **DONE** **E.3b** Themed voice strip (`voice-strip.js`, `waveform.js`, `audio-capture.js`, `audio-playback.js`)
-- [x] **DONE** **E.3c** 2D Leaflet fallback map integrated with rulers & markers (`map-rulers.js`, `map-fallback-2d.js`)
-- [x] **DONE** **E.3d** 3D MapLibre GL JS map (`map-3d.js`, `map-style-ops.json`)
-- [x] **DONE** **E.3e** Locating animation (`locating-sequence.js`, `gazetteer.js`, `web/data/gazetteer.json`)
-- [x] **DONE** **E.3f** Incident analysis & dispatch panel (`analysis-pane.js`)
-- [x] **DONE** **E.3g** Accessibility, reduced motion (OS + persistent in-page toggle), full English/Urdu i18n with logical CSS properties and `<bdi>` isolation, manual pin text/keyboard entry
-- [ ] **PARTIAL** **E.3h** Credits & attributions done; automated unit tests, live browser verification (demo flow, edge cases, viewports, FPS/memory, accessibility), and `web/PR_DESCRIPTION.md` next
+- [x] **DONE** **E.3a** Page layout & drag-resizable panes (`dispatcher-view.js`, `dispatcher.css`)
+- [x] **DONE** **E.3b** Themed voice strip (`voice-strip.js`, `waveform.js`, `audio-capture.js`, `audio-playback.js`) — verified live Urdu Faizabad crash + fire streaming with amber-underlined location phrases
+- [x] **DONE** **E.3c** 2D Leaflet fallback map integrated with coordinate rulers, registration corners, scale bar, custom SVG markers, callout, route & unit animation (`map-rulers.js`, `map-fallback-2d.js`)
+- [x] **DONE** **E.3d** 3D MapLibre GL JS map (`map-3d.js`, `map-style-ops.json`) — verified active 3D OpenFreeMap vector tiles + 3D buildings + AWS/Mapzen Terrarium DEM relief & unobstructed attribution
+- [x] **DONE** **E.3e** Locating animation (`locating-sequence.js`, `gazetteer.js`, `web/data/gazetteer.json`) — verified OSM coordinates, 3.6s skippable single-rAF choreography, reduced-motion mode, Replay locating
+- [x] **DONE** **E.3f** Incident analysis & dispatch panel (`analysis-pane.js`) — verified evidence quotes, hazards, ranked units, busy fixture unit `RWP-A3` disabled, dispatch, fire reassessment, close/refer/reopen + undo toast
+- [x] **DONE** **E.3g** Accessibility, reduced motion (OS + persistent in-page toggle), full English/Urdu i18n with logical CSS properties and `<bdi>` isolation, manual pin coordinate form
+- [x] **DONE** **E.3h** Credits & attributions updated, automated unit test suite (`web/tests/run_tests.mjs` — 6/6 passing), `python checks/smoke.py` passing, live browser verification complete, `web/PR_DESCRIPTION.md` written
+
+## Remaining Manual Human Verification
+- Run Lighthouse accessibility audit in Chrome DevTools (`>= 90` target) and record exact FPS via Chrome Performance panel on target presentation hardware (browser sandbox did not expose `page.evaluate()` or Lighthouse CLI).
+- Re-test against `python run.py --live` once live backend credentials/OSRM are configured on the target machine (see live re-test checklist in `web/PR_DESCRIPTION.md`).
