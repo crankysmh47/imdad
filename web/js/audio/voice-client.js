@@ -8,7 +8,8 @@ import { API_ORIGIN } from "../../api-origin.js";
 
 export function buildVoiceWsUrl(loc = window.location) {
   if (API_ORIGIN) {
-    const url = new URL(`${API_ORIGIN}/api/v1/voice`, loc.href);
+    const base = API_ORIGIN.replace(/\/+$/, "");
+    const url = new URL(`${base}/api/v1/voice`, loc.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return url.toString();
   }
@@ -155,12 +156,17 @@ export function createVoiceClient({
     reconnectAttempt = 0;
     clearSocketTimers();
     if (ws) {
+      const old = ws;
+      ws = null;
       try {
-        ws.close();
+        old.onopen = null;
+        old.onmessage = null;
+        old.onerror = null;
+        old.onclose = null;
+        old.close();
       } catch {
         // ignore
       }
-      ws = null;
     }
     openSocket();
   }

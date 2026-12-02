@@ -585,9 +585,18 @@ async def voice(ws: WebSocket):
         case = pick_case(join.get("case_id"), actor)
         role = actor["role"]
         connection = (case["case_id"], role)
-        if connection in peers:
+        previous = peers.get(connection)
+        if previous is not None and getattr(previous.state, "voice_token", None) != join.get("token"):
             raise HTTPException(409, "This voice role is connected in another tab.")
+        ws.state.voice_token = join.get("token")
         peers[connection] = ws
+        if previous is not None:
+            if role == "dispatcher":
+                TALKING_DISPATCHERS.discard(case["case_id"])
+            try:
+                await previous.close(code=1008)
+            except RuntimeError:
+                pass
         if role == "caller":
             case["reconnect_requested"] = False
         await ws.send_json({"type": "ready"})

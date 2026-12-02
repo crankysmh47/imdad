@@ -23,7 +23,7 @@ def create_app(live: bool = False, api_only: bool = False) -> FastAPI:
 
     app = FastAPI(title="Imdad")
     origins = [
-        value.strip()
+        value.strip().rstrip("/")
         for value in os.getenv("IMDAD_FRONTEND_ORIGINS", "").split(",")
         if live and value.strip()
     ]

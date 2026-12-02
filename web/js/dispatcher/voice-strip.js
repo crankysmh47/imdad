@@ -96,14 +96,21 @@ export function createVoiceStrip({
     }
   }
 
+  function clearSocketError() {
+    if (errorCode === "socket") {
+      errorCode = null;
+      errorText = "";
+      if (state === "error") setStripState("idle");
+      renderTranscript(false);
+    }
+  }
+
   const wsClient = createVoiceClient({
     onReady: () => {
       if (destroyed) return;
+      clearSocketError();
       if (wantsConversation) wsClient.sendConversation(true);
       syncConversation();
-      if (state === "error" && errorCode === "socket") {
-        setStripState("idle");
-      }
     },
     onConversation: (connected) => {
       joined = connected;
@@ -116,6 +123,7 @@ export function createVoiceStrip({
           socketStatus = "closed";
         }
       } else {
+        clearSocketError();
         void startLiveMic();
       }
       syncConversation();
@@ -147,21 +155,25 @@ export function createVoiceStrip({
     onError: (detail) => {
       if (destroyed) return;
       setError("socket", detail || t("voiceErrSocket"));
+      syncConversation();
     },
     onStatus: (wsStatus) => {
       if (destroyed) return;
       socketStatus = wsStatus;
-      syncConversation();
       if (wsStatus === "reconnecting" || wsStatus === "error") {
-        stopTalking();
+        press = null;
+        startingMic = false;
+        capture.stop();
+        if (talking) wsClient.sendTurnEnd();
+        talking = false;
         joined = false;
-        syncConversation();
         if (activeCaseId && errorCode !== "socket") {
           setError("socket", t("voiceErrSocket"));
         }
-      } else if (wsStatus === "ready" && errorCode === "socket") {
-        setStripState("idle");
+      } else if (wsStatus === "ready") {
+        clearSocketError();
       }
+      syncConversation();
     },
   });
 
@@ -174,6 +186,7 @@ export function createVoiceStrip({
   function ensureJoined() {
     if (!activeCaseId || !activeToken) return;
     playback.unlock();
+    clearSocketError();
     wantsConversation = true;
     if (!socketBound) connectCaseVoice();
     else if (!joined && !wsClient.sendConversation(true)) wsClient.retry();
@@ -182,15 +195,26 @@ export function createVoiceStrip({
 
   const joinButton = el("button", { type: "button", className: "btn btn-compact", onClick: () => {
     playback.unlock();
-    wantsConversation = !joined;
-    if (!wantsConversation) stopTalking();
+    if (joined) {
+      wantsConversation = false;
+      stopTalking();
+      if (!wsClient.sendConversation(false)) {
+        wsClient.disconnect();
+        socketBound = false;
+        socketStatus = "closed";
+      }
+      syncConversation();
+      return;
+    }
+    clearSocketError();
+    wantsConversation = true;
     if (!socketBound) connectCaseVoice();
-    else if (!wsClient.sendConversation(wantsConversation)) wsClient.retry();
+    else if (!wsClient.sendConversation(true)) wsClient.retry();
     syncConversation();
   } }, t("joinConversation"));
   const muteButton = el("button", {
     type: "button",
-    className: "btn btn-green btn-compact",
+    className: "btn btn-green btn-compact hidden",
     "aria-pressed": "false",
     onClick: () => {
       if (!joined) return;
@@ -215,9 +239,8 @@ export function createVoiceStrip({
     conversationControls.classList.toggle("hidden", !activeCaseId);
     root.dataset.joined = String(joined);
     joinButton.dataset.waiting = String(callWaiting && !joined && wsClient.isReady());
-    muteButton.classList.toggle("hidden", !joined);
-    muteButton.disabled = !wsClient.isReady() || !wantsConversation;
-    muteButton.className = micMuted ? "btn btn-amber btn-compact" : "btn btn-green btn-compact";
+    muteButton.disabled = !joined || !wsClient.isReady() || !wantsConversation;
+    muteButton.className = (micMuted ? "btn btn-amber btn-compact" : "btn btn-green btn-compact") + (joined ? "" : " hidden");
     muteButton.setAttribute("aria-pressed", String(micMuted));
     muteButton.textContent = t(micMuted ? "voiceUnmute" : "voiceMute");
     const answering = wantsConversation && !joined && (wsClient.isReady() || socketStatus === "connecting");
@@ -312,7 +335,10 @@ export function createVoiceStrip({
         errorCode = null;
         errorText = "";
         setStripState("idle");
-        wsClient.retry();
+        renderTranscript(false);
+        if (!socketBound) connectCaseVoice();
+        else wsClient.retry();
+        syncConversation();
       },
     },
     t("voiceRetry")
@@ -360,7 +386,7 @@ export function createVoiceStrip({
   function syncControlsVisibility() {
     const showReplay = Boolean(latestRecordingId);
     const showSim = getMode() === "fixture" && Boolean(activeCaseId) && hasDemoCaller && typeof onSimulateCallerTurn === "function";
-    const showRetry = state === "error";
+    const showRetry = state === "error" && !(wantsConversation && !joined);
 
     replayBtn.classList.toggle("hidden", !showReplay);
     replayBtn.textContent = t("playRecording");

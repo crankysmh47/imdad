@@ -10,6 +10,7 @@ except ImportError:
 import io
 import json
 import os
+import sqlite3
 import threading
 import time
 import wave
@@ -290,14 +291,43 @@ def transcribe_pcm_16k(
     return ""
 
 
+def _is_allowed_ws_origin(ws: WebSocket) -> bool:
+    origin = (ws.headers.get("origin") or "").strip().rstrip("/")
+    origins = [
+        o.strip().rstrip("/")
+        for o in getattr(ws.app.state, "frontend_origins", ())
+        if o and o.strip()
+    ]
+    if not origin or not origins:
+        return True
+    if origin in origins:
+        return True
+    hosts = {
+        h.strip()
+        for h in (ws.url.netloc, ws.headers.get("x-forwarded-host", ""), ws.headers.get("host", ""))
+        if h and h.strip()
+    }
+    for host in hosts:
+        for single_host in host.split(","):
+            sh = single_host.strip()
+            if sh and origin in (f"https://{sh}", f"http://{sh}"):
+                return True
+    if origin.startswith("https://") and origin.endswith(".vercel.app"):
+        origin_sub = origin.removeprefix("https://").removesuffix(".vercel.app")
+        for allowed in origins:
+            if allowed.startswith("https://") and allowed.endswith(".vercel.app"):
+                base_sub = allowed.removeprefix("https://").removesuffix(".vercel.app")
+                if base_sub and origin_sub.startswith(f"{base_sub}-"):
+                    return True
+    return False
+
+
 async def handle_voice(ws: WebSocket) -> None:
-    origin = ws.headers.get("origin")
-    origins = getattr(ws.app.state, "frontend_origins", ())
-    if origin and origins:
-        scheme = "https" if ws.url.scheme == "wss" else "http"
-        if origin != f"{scheme}://{ws.url.netloc}" and origin not in origins:
-            await ws.close(code=1008)
-            return
+    if not _is_allowed_ws_origin(ws):
+        await ws.accept()
+        await ws.send_json({"type": "error", "detail": "Origin is not permitted for voice WebSocket."})
+        await ws.close(code=1008)
+        return
     await ws.accept()
     connection: tuple[str, str] | None = None
     partial_task: asyncio.Task | None = None
@@ -314,19 +344,27 @@ async def handle_voice(ws: WebSocket) -> None:
         if not isinstance(token, str) or not isinstance(case_id, str):
             raise HTTPException(422, "Case ID and token are required.")
 
-        with db_conn() as conn:
-            actor = identity_from_token(conn, token, "caller", "dispatcher")
-            case = pick_case_row(conn, case_id, actor)
-            role = actor["role"]
-            connection = (case["case_id"], role)
-            previous = PEERS.get(connection)
-            if previous is not None and previous.state.voice_token != token:
-                raise HTTPException(409, "This voice role is connected in another tab.")
-            ws.state.voice_token = token
-            ws.state.audio_out_queue = audio_out_queue
-            PEERS[connection] = ws
-            if role == "caller":
-                conn.execute("UPDATE cases SET reconnect_requested = 0 WHERE case_id = ?", (case["case_id"],))
+        def _auth_join() -> tuple[str, str]:
+            with db_conn() as conn:
+                actor = identity_from_token(conn, token, "caller", "dispatcher")
+                case = pick_case_row(conn, case_id, actor)
+                resolved_id = case["case_id"]
+                resolved_role = actor["role"]
+                if resolved_role == "caller":
+                    try:
+                        conn.execute("UPDATE cases SET reconnect_requested = 0 WHERE case_id = ?", (resolved_id,))
+                    except sqlite3.OperationalError:
+                        pass
+                return resolved_id, resolved_role
+
+        case_id, role = await asyncio.to_thread(_auth_join)
+        connection = (case_id, role)
+        previous = PEERS.get(connection)
+        if previous is not None and getattr(previous.state, "voice_token", None) != token:
+            raise HTTPException(409, "This voice role is connected in another tab.")
+        ws.state.voice_token = token
+        ws.state.audio_out_queue = audio_out_queue
+        PEERS[connection] = ws
 
         if previous is not None:
             if role == "dispatcher":
@@ -531,9 +569,14 @@ async def handle_voice(ws: WebSocket) -> None:
                 joined = cmd == "join_conversation"
                 if joined:
                     if case_id not in TALKING_DISPATCHERS:
-                        with db_conn() as conn:
-                            append_event(conn, case_id, "call_answered", "dispatcher")
                         TALKING_DISPATCHERS.add(case_id)
+                        def _mark_call_answered() -> None:
+                            try:
+                                with db_conn() as conn:
+                                    append_event(conn, case_id, "call_answered", "dispatcher")
+                            except sqlite3.OperationalError:
+                                pass
+                        await asyncio.to_thread(_mark_call_answered)
                 else:
                     TALKING_DISPATCHERS.discard(case_id)
                     active = False
@@ -585,9 +628,12 @@ async def handle_voice(ws: WebSocket) -> None:
                 flushed_live_segments = False
     except (OSError, TimeoutError, WebSocketDisconnect, RuntimeError):
         pass
-    except (HTTPException, TypeError, ValueError, AttributeError) as error:
-        await ws.send_json({"type": "error", "detail": getattr(error, "detail", "Invalid voice message.")})
-        await ws.close(code=1008)
+    except (HTTPException, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
+        await relay_voice(ws, {"type": "error", "detail": getattr(error, "detail", "Invalid voice message.")})
+        try:
+            await ws.close(code=1008)
+        except (OSError, RuntimeError, WebSocketDisconnect):
+            pass
     finally:
         if partial_task is not None and not partial_task.done():
             partial_task.cancel()
