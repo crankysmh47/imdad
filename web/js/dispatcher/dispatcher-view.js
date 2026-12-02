@@ -24,7 +24,7 @@ import {
 } from "../core/store.js";
 import { createRoster } from "./roster.js";
 import { renderShell } from "../views/shell.js";
-import { loadGazetteer, matchLocations, nearestLandmark } from "./gazetteer.js";
+import { loadGazetteer, matchLocations, nearestLandmark, sceneMapPoint } from "./gazetteer.js";
 import { createVoiceStrip } from "./voice-strip.js";
 import { createMapChrome } from "./map-rulers.js";
 import { createMapFallback2D } from "./map-fallback-2d.js";
@@ -289,10 +289,8 @@ export function mountDispatcherView(container, { onOpenPalette = () => {}, onOpe
       mapUnits.push({ ...a, start: a.crew_gps.point, busy: true, source: "gps" });
     }
     const latestActiveAssign = [...(caseView.assignments || [])].reverse().find((a) => a.status !== "declined" && a.status !== "cleared");
-    const suggestion = caseView.location_suggestion;
-    const suggestedPin = !caseView.pin_confirmed && suggestion?.name ? suggestion.reference : null;
     const draftPin = st.dispatcher.localPins[caseView.case_id];
-    const targetPin = draftPin || caseView.pin || suggestedPin || lastLocatingTarget?.coords || null;
+    const targetPin = sceneMapPoint(caseView, draftPin, lastLocatingTarget);
     const previewUnit = latestActiveAssign || candidates.find((unit) => unit.unit_id === selUnitId);
     const previewStart = previewUnit?.crew_gps?.point || previewUnit?.start;
 

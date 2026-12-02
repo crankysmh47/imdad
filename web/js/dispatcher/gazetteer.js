@@ -173,3 +173,12 @@ export function nearestLandmark(pin, entries = cachedEntries || []) {
   }
   return closest;
 }
+
+// The map and confirmation action must use the same scene coordinates.
+export function sceneMapPoint(caseView, localPin, locatingTarget) {
+  const suggestion = caseView.location_suggestion;
+  const reference = !caseView.pin_confirmed && suggestion?.name ? suggestion.reference : null;
+  return [localPin, caseView.pin, reference, locatingTarget?.coords].find(
+    (point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)
+  ) || null;
+}

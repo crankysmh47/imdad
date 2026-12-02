@@ -22,7 +22,7 @@ import {
 import { mediaControl } from "../core/case-media.js";
 import { icon, iconForCapability } from "../core/icons.js";
 import { t, tStatus, tUrgency, tHazardKey, tHazardVal } from "../core/i18n.js";
-import { nearestLandmark } from "./gazetteer.js";
+import { nearestLandmark, sceneMapPoint } from "./gazetteer.js";
 
 const FIXTURE_BUSY_ROSTER = {
   rawalpindi: [{ unit_id: "RWP-A3", capability: "ambulance", start: [73.069, 33.6247], eta_seconds: 180, busy: true }],
@@ -110,6 +110,17 @@ export function createAnalysisPane({
     const tags = assessment?.tags || [];
     const gaz = getGazetteer();
     const landmarkEntry = caseView.pin ? nearestLandmark(caseView.pin, gaz) : null;
+    const scenePin = sceneMapPoint(caseView, localPin, locatingTarget);
+    const canEditScene = caseView.status !== "closed" && caseView.status !== "referred";
+    const canConfirmScene = canEditScene && scenePin && (!caseView.pin_confirmed || localPin);
+    const confirmSceneButton = () => el(
+      "button",
+      { type: "button", className: "btn btn-compact btn-amber", onClick: () => onConfirmPin(scenePin) },
+      t("confirmPinBtn")
+    );
+    const pickOnMapButton = () => el(
+      "button", { type: "button", className: "btn btn-compact", onClick: onPickMapPin }, t("pickMapPin")
+    );
     const location = caseView.location_suggestion;
     const suggestion = !caseView.pin_confirmed && location;
     const suggestedLabel = [caseView.spoken_scene, suggestion?.qualifier].filter(Boolean).join(" · ");
@@ -172,7 +183,7 @@ export function createAnalysisPane({
         el(
           "div",
           { style: "display:flex;justify-content:space-between;gap:8px;font-size:0.75rem;color:var(--ink-2);" },
-          bdiMono(formatCoord(localPin || caseView.pin, 5)),
+          bdiMono(formatCoord(scenePin, 5)),
           el("span", {}, locationSourceLabel)
         ),
         localPin ? el("div", { style: "font-size:0.75rem;color:var(--rust);" }, t("manualPinNote")) : null,
@@ -184,12 +195,8 @@ export function createAnalysisPane({
       el(
         "div",
         { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;" },
-        (!caseView.pin_confirmed || localPin) && (caseView.pin || localPin) && caseView.status !== "closed" && caseView.status !== "referred"
-          ? el("button", { type: "button", className: "btn btn-compact btn-amber", onClick: () => onConfirmPin(localPin) }, t("confirmPinBtn"))
-          : null,
-        caseView.status !== "closed" && caseView.status !== "referred"
-          ? el("button", { type: "button", className: "btn btn-compact", onClick: onPickMapPin }, t("pickMapPin"))
-          : null,
+        canConfirmScene ? confirmSceneButton() : null,
+        canEditScene ? pickOnMapButton() : null,
         el("button", { type: "button", className: "btn btn-compact", onClick: onReplayLocating }, t("replayLocating")),
         el(
           "button",
@@ -208,9 +215,9 @@ export function createAnalysisPane({
     );
 
     if (showManualPinForm) {
-      const defPin = localPin || caseView.pin || [73.08694, 33.66444];
-      const latInput = el("input", { className: "input mono", type: "number", step: "0.0001", value: String(defPin[1]), "aria-label": "Latitude" });
-      const lngInput = el("input", { className: "input mono", type: "number", step: "0.0001", value: String(defPin[0]), "aria-label": "Longitude" });
+      const [lng = "", lat = ""] = scenePin || [];
+      const latInput = el("input", { className: "input mono", type: "number", step: "0.0001", required: true, value: String(lat), "aria-label": "Latitude" });
+      const lngInput = el("input", { className: "input mono", type: "number", step: "0.0001", required: true, value: String(lng), "aria-label": "Longitude" });
       headerSec.appendChild(
         el(
           "form",
@@ -456,8 +463,9 @@ export function createAnalysisPane({
       el("div", { className: "analysis-section-head" }, el("span", {}, t("unitsTitle")), bdiMono(String(candidates.length)))
     );
 
-    if (!caseView.pin_confirmed) {
+    if (!caseView.pin_confirmed || localPin) {
       unitsSec.appendChild(el("div", { className: "field-hint", style: "color:var(--rust);" }, t("unitsNeedPin")));
+      if (canEditScene) unitsSec.appendChild(canConfirmScene ? confirmSceneButton() : pickOnMapButton());
     } else if (!candidates.length) {
       unitsSec.appendChild(el("div", { className: "field-hint" }, "No eligible available units at this desk."));
     } else {
@@ -554,6 +562,7 @@ export function createAnalysisPane({
 
     const canDispatch =
       Boolean(selectedUnit) &&
+      !localPin &&
       caseView.pin_confirmed &&
       caseView.status !== "closed" &&
       caseView.status !== "referred" &&
