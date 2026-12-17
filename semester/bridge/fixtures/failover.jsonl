@@ -1,0 +1,5 @@
+{"kind":"turn","caseId":"C1","seq":1,"role":"caller","final":true,"text":"مری روڈ پر گاڑی ٹکرائی ہے، ایک شخص زخمی ہے۔"}
+{"kind":"pin","caseId":"C1","zoneId":"RWP","lon":73.06,"lat":33.61,"confirmed":true}
+{"kind":"availability","unitId":"RWP-A1","serviceable":false}
+{"kind":"availability","unitId":"RWP-A1","serviceable":true}
+{"kind":"close","caseId":"C1","reason":"completed"}

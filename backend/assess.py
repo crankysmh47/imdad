@@ -402,7 +402,8 @@ def _merge_safety_facts(llm_raw: dict, det_raw: dict) -> dict:
     }
 
 
-def _validate_and_map(raw: dict, caller_turns: list[dict], revision: int) -> dict:
+def _normalize_facts(raw: dict, caller_turns: list[dict]) -> dict:
+    """Validate verbatim caller quotes and normalize raw extracted facts without dispatch mapping."""
     turn_map = {t["seq"]: t["text"] for t in caller_turns}
     through_seq = caller_turns[-1]["seq"]
 
@@ -416,7 +417,7 @@ def _validate_and_map(raw: dict, caller_turns: list[dict], revision: int) -> dic
         quote = item.get("quote")
         if (
             isinstance(field, str)
-            and isinstance(seq, int)
+            and type(seq) is int
             and seq in turn_map
             and isinstance(quote, str)
             and quote.strip()
@@ -443,6 +444,7 @@ def _validate_and_map(raw: dict, caller_turns: list[dict], revision: int) -> dic
         else:
             hazards[hk] = "unknown"
 
+    fire_tag_had_evidence = "fire" in tags
     if hazards["fire"] == "denied" and "fire" in tags:
         tags.remove("fire")
 
@@ -451,8 +453,32 @@ def _validate_and_map(raw: dict, caller_turns: list[dict], revision: int) -> dic
         place_text = None
 
     affected = raw.get("affected")
-    if not (isinstance(affected, int) and affected >= 0 and "affected" in ev_fields):
+    if not (type(affected) is int and affected >= 0 and "affected" in ev_fields):
         affected = None
+
+    return {
+        "through_seq": through_seq,
+        "tags": tags,
+        "place_text": place_text,
+        "affected": affected,
+        "hazards": hazards,
+        "evidence": valid_evidence,
+        "ev_fields": ev_fields,
+        "fire_tag_suppressed": hazards["fire"] == "denied" and fire_tag_had_evidence,
+        "explicit_referral": raw.get("explicit_referral"),
+        "explicit_non_emergency": raw.get("explicit_non_emergency"),
+    }
+
+
+def _validate_and_map(raw: dict, caller_turns: list[dict], revision: int) -> dict:
+    norm = _normalize_facts(raw, caller_turns)
+    through_seq = norm["through_seq"]
+    tags = list(norm["tags"])
+    place_text = norm["place_text"]
+    affected = norm["affected"]
+    hazards = norm["hazards"]
+    valid_evidence = norm["evidence"]
+    ev_fields = norm["ev_fields"]
 
     resources: list[str] = []
     rules: list[str] = []
@@ -483,11 +509,11 @@ def _validate_and_map(raw: dict, caller_turns: list[dict], revision: int) -> dic
     if resources:
         action = "suggest_dispatch"
         urgency = "prompt_review"
-    elif raw.get("explicit_referral") and "action" in ev_fields:
+    elif norm["explicit_referral"] and "action" in ev_fields:
         action = "review_referral"
         urgency = "standard_review"
         add_rule(None, "explicit_referral")
-    elif raw.get("explicit_non_emergency") and "action" in ev_fields:
+    elif norm["explicit_non_emergency"] and "action" in ev_fields:
         action = "review_non_emergency"
         urgency = "standard_review"
         add_rule(None, "explicit_non_emergency")

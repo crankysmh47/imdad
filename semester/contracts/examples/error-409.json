@@ -1,0 +1,6 @@
+{
+  "code": "STALE_REVISION",
+  "message": "Revision must increase",
+  "path": "revision",
+  "diagnostics": []
+}

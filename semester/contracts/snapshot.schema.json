@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://imdad.edu.pk/schemas/sim/v1/snapshot.schema.json",
+  "title": "Imdad Simulation World Snapshot",
+  "type": "object",
+  "properties": {
+    "runId": { "$ref": "#/$defs/id" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "now": { "type": "integer", "minimum": 0 },
+    "activePolicy": {
+      "type": "object",
+      "properties": {
+        "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "ruleCount": { "type": "integer", "minimum": 1 },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "priority": { "type": "integer", "minimum": 0, "maximum": 1000 },
+              "sourceIndex": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["name", "priority", "sourceIndex"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["hash", "ruleCount", "rules"],
+      "additionalProperties": false
+    },
+    "cases": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/caseSnapshot" }
+    },
+    "units": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unitSnapshot" }
+    },
+    "bindings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/binding" }
+    },
+    "pendingOrder": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/id" }
+    },
+    "alerts": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/alert" }
+    },
+    "traces": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/trace" }
+    }
+  },
+  "required": ["runId", "seq", "now", "activePolicy", "cases", "units", "bindings", "pendingOrder", "alerts", "traces"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "capability": { "type": "string", "enum": ["ambulance", "fire", "rescue"] },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["suggest_dispatch", "clarify", "review_referral", "review_non_emergency"] },
+        "urgency": { "type": "string", "enum": ["prompt_review", "standard_review", "unknown"] },
+        "resources": { "type": "array", "items": { "$ref": "#/$defs/capability" } },
+        "rules": { "type": "array", "items": { "type": "string" } },
+        "notes": { "type": "array", "items": { "type": "string" } },
+        "policyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "factsRevision": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["action", "urgency", "resources", "rules", "notes", "policyHash", "factsRevision"],
+      "additionalProperties": false
+    },
+    "caseSnapshot": {
+      "type": "object",
+      "properties": {
+        "caseId": { "$ref": "#/$defs/id" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "facts": { "type": "object" },
+        "pin": {
+          "type": ["object", "null"],
+          "properties": {
+            "zoneId": { "$ref": "#/$defs/id" },
+            "lon": { "type": "number" },
+            "lat": { "type": "number" },
+            "confirmed": { "type": "boolean" }
+          },
+          "required": ["zoneId", "lon", "lat", "confirmed"],
+          "additionalProperties": false
+        },
+        "decision": { "anyOf": [{ "$ref": "#/$defs/decision" }, { "type": "null" }] },
+        "phase": {
+          "type": "string",
+          "enum": ["closed", "manual_review", "paused", "review", "needs_pin", "waiting", "partial", "held", "assigned"]
+        },
+        "missingCapabilities": { "type": "array", "items": { "$ref": "#/$defs/capability" } },
+        "alerts": { "type": "array", "items": { "$ref": "#/$defs/alert" } },
+        "candidates": { "type": "object" },
+        "openedSeq": { "type": "integer", "minimum": 0 },
+        "generation": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["caseId", "revision", "facts", "pin", "decision", "phase", "missingCapabilities", "alerts", "openedSeq", "generation"],
+      "additionalProperties": false
+    },
+    "unitSnapshot": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "homeZone": { "$ref": "#/$defs/id" },
+        "capability": { "$ref": "#/$defs/capability" },
+        "serviceable": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["available", "held", "assigned", "unavailable"] }
+      },
+      "required": ["id", "homeZone", "capability", "serviceable", "status"],
+      "additionalProperties": false
+    },
+    "binding": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "caseId": { "$ref": "#/$defs/id" },
+        "unitId": { "$ref": "#/$defs/id" },
+        "capability": { "$ref": "#/$defs/capability" },
+        "stage": { "type": "string", "enum": ["held", "assigned"] },
+        "createdAt": { "type": "integer", "minimum": 0 },
+        "expiresAt": { "type": ["integer", "null"], "minimum": 0 },
+        "policyHash": { "type": "string" },
+        "factsRevision": { "type": "integer", "minimum": 1 },
+        "etaSeconds": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "caseId", "unitId", "capability", "stage", "createdAt", "expiresAt", "policyHash", "factsRevision", "etaSeconds"],
+      "additionalProperties": false
+    },
+    "alert": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "caseId": { "$ref": "#/$defs/id" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "integer", "minimum": 0 },
+        "missingCapabilities": { "type": "array", "items": { "$ref": "#/$defs/capability" } }
+      },
+      "required": ["code", "caseId", "message", "createdAt", "missingCapabilities"],
+      "additionalProperties": false
+    },
+    "trace": {
+      "type": "object",
+      "properties": {
+        "seq": { "type": "integer", "minimum": 0 },
+        "eventId": { "type": "string" },
+        "caseId": { "type": ["string", "null"] },
+        "cycleId": { "type": "integer", "minimum": 0 },
+        "factsRevision": { "type": ["integer", "null"] },
+        "policyHash": { "type": "string" },
+        "matchedRules": { "type": "array", "items": { "type": "string" } },
+        "proposedEffects": { "type": "array", "items": { "type": "string" } },
+        "actualChanges": { "type": "array", "items": { "type": "string" } },
+        "rejectedReasons": { "type": "array", "items": { "type": "string" } },
+        "oldUnitId": { "type": ["string", "null"] },
+        "newUnitId": { "type": ["string", "null"] },
+        "logicalTime": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["seq", "eventId", "caseId", "cycleId", "factsRevision", "policyHash", "matchedRules", "proposedEffects", "actualChanges", "rejectedReasons", "oldUnitId", "newUnitId", "logicalTime"],
+      "additionalProperties": false
+    }
+  }
+}

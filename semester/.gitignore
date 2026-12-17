@@ -1,0 +1,15 @@
+# Local build & tool artifacts inside semester/
+target/
+.tools/
+.venv/
+__pycache__/
+*.py[cod]
+*.class
+*.log
+.pytest_cache/
+ui/node_modules/
+ui/test-results/
+ui/playwright-report/
+ui/.vite/
+.tools/
+target/

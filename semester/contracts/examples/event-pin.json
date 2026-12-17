@@ -1,0 +1,12 @@
+{
+  "runId": "demo1",
+  "eventId": "e2",
+  "type": "pin",
+  "caseId": "C1",
+  "data": {
+    "zoneId": "RWP",
+    "lon": 73.06,
+    "lat": 33.61,
+    "confirmed": true
+  }
+}

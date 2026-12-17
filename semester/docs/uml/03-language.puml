@@ -1,0 +1,63 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+title Imdad SE314 — IDRL Language, AST & Independent Execution Gate
+
+package pk.edu.imdad.idrl {
+  class IdrlCompiler {
+    + compile(source : String) : Compilation
+  }
+  class IdrlAstBuilder <<IdrlBaseVisitor>>
+  class IdrlEvaluator {
+    + decide(policy : CompiledPolicy, facts : Facts, revision : long) : Decision
+  }
+  class ExecutionGate {
+    + {static} check(decision : Decision, facts : Facts, pin : Pin, factsCurrent : boolean) : GateOutcome
+  }
+
+  interface IdrlNode <<sealed>>
+  class PolicyNode <<record>>
+  class RuleNode <<record>>
+  interface Expr <<sealed>>
+  interface Effect <<sealed>>
+
+  class "Expr.Or / And / Not" as ExprBool
+  class "Expr.TagIs / HazardIs / CountCompare" as ExprPred1
+  class "Expr.PlacePresent / EvidenceHas / FlagSet" as ExprPred2
+
+  class "Effect.Dispatch" as EffDispatch
+  class "Effect.SetAction" as EffAction
+  class "Effect.SetUrgency" as EffUrgency
+  class "Effect.Note" as EffNote
+}
+
+package pk.edu.imdad.model {
+  class Decision <<record>>
+  class GateOutcome <<record>>
+}
+
+IdrlNode <|.. PolicyNode
+IdrlNode <|.. RuleNode
+IdrlNode <|.. Expr
+IdrlNode <|.. Effect
+
+Expr <|.. ExprBool
+Expr <|.. ExprPred1
+Expr <|.. ExprPred2
+
+Effect <|.. EffDispatch
+Effect <|.. EffAction
+Effect <|.. EffUrgency
+Effect <|.. EffNote
+
+PolicyNode "1" *-- "1..128" RuleNode
+RuleNode "1" *-- "1" Expr
+RuleNode "1" *-- "1..16" Effect
+
+IdrlCompiler ..> IdrlAstBuilder : constructs >
+IdrlAstBuilder ..> PolicyNode : emits >
+IdrlEvaluator --> PolicyNode : evaluates >
+IdrlEvaluator ..> Decision : produces (requested) >
+ExecutionGate --> Decision : audits >
+ExecutionGate ..> GateOutcome : permits / blocks holds >
+@enduml

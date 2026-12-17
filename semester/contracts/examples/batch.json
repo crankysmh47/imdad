@@ -1,0 +1,33 @@
+{
+  "runId": "demo1",
+  "eventId": "b1",
+  "events": [
+    {
+      "runId": "demo1",
+      "eventId": "b1-1",
+      "type": "facts",
+      "caseId": "C001",
+      "revision": 1,
+      "data": {
+        "tags": ["crash"],
+        "hazards": { "injury": "unknown", "fire": "unknown", "trapped": "unknown" },
+        "affected": 1,
+        "placeText": null,
+        "evidenceFields": ["tags.crash", "affected"],
+        "flags": []
+      }
+    },
+    {
+      "runId": "demo1",
+      "eventId": "b1-2",
+      "type": "pin",
+      "caseId": "C001",
+      "data": {
+        "zoneId": "RWP",
+        "lon": 73.06,
+        "lat": 33.61,
+        "confirmed": true
+      }
+    }
+  ]
+}

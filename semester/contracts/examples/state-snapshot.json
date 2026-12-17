@@ -1,0 +1,66 @@
+{
+  "runId": "demo1",
+  "seq": 2,
+  "now": 0,
+  "activePolicy": {
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "ruleCount": 12,
+    "rules": [
+      { "name": "mass_casualty_triage", "priority": 100, "sourceIndex": 0 }
+    ]
+  },
+  "cases": [
+    {
+      "caseId": "C1",
+      "revision": 1,
+      "facts": {
+        "tags": ["crash"],
+        "hazards": { "injury": "reported", "fire": "unknown", "trapped": "unknown" },
+        "affected": 1,
+        "placeText": "مری روڈ",
+        "evidenceFields": ["affected", "hazards.injury", "place_text", "tags.crash"],
+        "flags": []
+      },
+      "pin": { "zoneId": "RWP", "lon": 73.06, "lat": 33.61, "confirmed": true },
+      "decision": {
+        "action": "suggest_dispatch",
+        "urgency": "prompt_review",
+        "resources": ["ambulance"],
+        "rules": ["crash_with_injury"],
+        "notes": [],
+        "policyHash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "factsRevision": 1
+      },
+      "phase": "held",
+      "missingCapabilities": [],
+      "alerts": [],
+      "candidates": {
+        "ambulance": [
+          { "unitId": "RWP-A1", "homeZone": "RWP", "capability": "ambulance", "etaSeconds": 240, "eligible": true, "exclusionReason": null }
+        ]
+      },
+      "openedSeq": 1,
+      "generation": 2
+    }
+  ],
+  "units": [
+    { "id": "RWP-A1", "homeZone": "RWP", "capability": "ambulance", "serviceable": true, "status": "held" }
+  ],
+  "bindings": [
+    {
+      "id": "B-2-1",
+      "caseId": "C1",
+      "unitId": "RWP-A1",
+      "capability": "ambulance",
+      "stage": "held",
+      "createdAt": 0,
+      "expiresAt": 120,
+      "policyHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "factsRevision": 1,
+      "etaSeconds": 240
+    }
+  ],
+  "pendingOrder": [],
+  "alerts": [],
+  "traces": []
+}

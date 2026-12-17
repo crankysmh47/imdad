@@ -1,0 +1,43 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+title Imdad SE314 — Case Phase & Unit Lifecycle State Machines
+
+state "Case Phases (Precedence Order)" as CaseLifecycle {
+  [*] --> REVIEW : facts (clarify / review / conflict)
+  [*] --> NEEDS_PIN : facts (suggest_dispatch, no confirmed pin)
+  REVIEW --> NEEDS_PIN : new facts or policy -> dispatch
+  NEEDS_PIN --> HELD : manual pin confirm\n(all caps bound)
+  NEEDS_PIN --> PARTIAL : manual pin confirm\n(some caps bound)
+  NEEDS_PIN --> WAITING : manual pin confirm\n(0 units available)
+  WAITING --> HELD : availability / close wakes
+  WAITING --> PARTIAL : unit available
+  PARTIAL --> HELD : remaining units available
+  HELD --> PAUSED : tick crosses 120s\n(HOLD_EXPIRED)
+  PAUSED --> HELD : manual retry or new facts
+  HELD --> ASSIGNED : manual approve\n(matching generation)
+  ASSIGNED --> MANUAL_REVIEW : pin or plan conflicts\nwith assigned unit
+  ASSIGNED --> WAITING : UNIT_LOST (no backup)
+  ASSIGNED --> HELD : UNIT_LOST (backup held)
+  ASSIGNED --> CLOSED : manual close
+  MANUAL_REVIEW --> CLOSED : manual close
+  HELD --> CLOSED : manual close
+  WAITING --> CLOSED : manual close
+  PARTIAL --> CLOSED : manual close
+  PAUSED --> CLOSED : manual close
+  REVIEW --> CLOSED : manual close
+  NEEDS_PIN --> CLOSED : manual close
+}
+
+state "Unit Lifecycle" as UnitLifecycle {
+  [*] --> AVAILABLE
+  AVAILABLE --> HELD : coordinator hold\n(expiresAt = now + 120)
+  HELD --> AVAILABLE : tick expiry / case close /\nfacts or pin or policy change
+  HELD --> ASSIGNED : manual approve
+  HELD --> UNAVAILABLE : manual toggle offline (UNIT_LOST)
+  ASSIGNED --> AVAILABLE : manual close
+  ASSIGNED --> UNAVAILABLE : manual toggle offline (UNIT_LOST)
+  AVAILABLE --> UNAVAILABLE : manual toggle offline
+  UNAVAILABLE --> AVAILABLE : manual restore\n(wakes waiting cases)
+}
+@enduml

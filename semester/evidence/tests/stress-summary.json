@@ -1,0 +1,37 @@
+{
+  "seed" : 314,
+  "repetitionsPerConfig" : 20,
+  "results" : [ {
+    "workers" : 1,
+    "repetitions" : 20,
+    "seed" : 314,
+    "totalDurationMs" : 4655,
+    "maxObservedConcurrency" : 1,
+    "invariantFailures" : 0,
+    "distinctWorkerThreads" : [ "imdad-eval-worker-1" ]
+  }, {
+    "workers" : 2,
+    "repetitions" : 20,
+    "seed" : 314,
+    "totalDurationMs" : 1891,
+    "maxObservedConcurrency" : 2,
+    "invariantFailures" : 0,
+    "distinctWorkerThreads" : [ "imdad-eval-worker-1", "imdad-eval-worker-2" ]
+  }, {
+    "workers" : 4,
+    "repetitions" : 20,
+    "seed" : 314,
+    "totalDurationMs" : 1456,
+    "maxObservedConcurrency" : 4,
+    "invariantFailures" : 0,
+    "distinctWorkerThreads" : [ "imdad-eval-worker-1", "imdad-eval-worker-2", "imdad-eval-worker-3", "imdad-eval-worker-4" ]
+  }, {
+    "workers" : 8,
+    "repetitions" : 20,
+    "seed" : 314,
+    "totalDurationMs" : 1377,
+    "maxObservedConcurrency" : 8,
+    "invariantFailures" : 0,
+    "distinctWorkerThreads" : [ "imdad-eval-worker-1", "imdad-eval-worker-2", "imdad-eval-worker-3", "imdad-eval-worker-4", "imdad-eval-worker-5", "imdad-eval-worker-6", "imdad-eval-worker-7", "imdad-eval-worker-8" ]
+  } ]
+}

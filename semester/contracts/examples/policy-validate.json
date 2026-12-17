@@ -1,0 +1,3 @@
+{
+  "source": "RULE demo_rule PRIORITY 50: WHEN TAG \"crash\" THEN DISPATCH \"ambulance\", ACTION \"suggest_dispatch\", URGENCY \"prompt_review\""
+}

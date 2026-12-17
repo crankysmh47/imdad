@@ -1,0 +1,7 @@
+{
+  "runId": "demo1",
+  "eventId": "e7",
+  "type": "retry",
+  "caseId": "C1",
+  "data": {}
+}

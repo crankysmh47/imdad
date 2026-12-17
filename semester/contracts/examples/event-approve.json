@@ -1,0 +1,10 @@
+{
+  "runId": "demo1",
+  "eventId": "e5",
+  "type": "approve",
+  "caseId": "C1",
+  "data": {
+    "bindingId": "B-2-1",
+    "expectedGeneration": 2
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "runId": "demo1",
+  "eventId": "e6",
+  "type": "close",
+  "caseId": "C1",
+  "data": {
+    "reason": "completed"
+  }
+}

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Imdad | IDRL Closed-Loop Simulation</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/sim.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="site-topbar">
+    <div class="site-topbar-inner">
+      <div class="site-topbar-left">
+        <span class="site-wordmark">Imdad</span>
+        <nav class="site-nav" aria-label="Simulation sections">
+          <button type="button" id="tab-ops" class="nav-tab is-active" aria-selected="true">Operations</button>
+          <button type="button" id="tab-policy" class="nav-tab" aria-selected="false">Policy Editor</button>
+        </nav>
+      </div>
+      <div class="site-topbar-right">
+        <span class="sim-badge"><span class="sim-dot" aria-hidden="true"></span>SIMULATION ONLY</span>
+        <span class="hdr-metric mono" id="hdr-run">run: —</span>
+        <span class="hdr-metric mono" id="hdr-clock">t: 0 s</span>
+        <span class="hdr-metric mono" id="hdr-policy">pol: —</span>
+        <span class="hdr-metric mono" id="hdr-seq">seq: 0</span>
+        <span class="conn-pill" id="hdr-conn" data-status="online">
+          <span class="conn-dot" aria-hidden="true"></span>
+          <span id="hdr-conn-text">Connected</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <div class="subbar">
+    <div class="subbar-inner">
+      <div class="toolbar-group" role="group" aria-label="Scenarios">
+        <span class="toolbar-label">Fixtures:</span>
+        <button type="button" class="btn btn-compact" data-scenario="compound">Load Compound</button>
+        <button type="button" class="btn btn-compact" data-scenario="threshold">Load Threshold</button>
+        <button type="button" class="btn btn-compact" data-scenario="contention">Load Contention</button>
+      </div>
+      <div class="toolbar-group" role="group" aria-label="Logical Clock">
+        <span class="toolbar-label">Clock:</span>
+        <button type="button" class="btn btn-compact" data-tick="1">+1 s</button>
+        <button type="button" class="btn btn-compact" data-tick="60">+60 s</button>
+        <button type="button" class="btn btn-compact" data-tick="120">+120 s</button>
+        <button type="button" id="btn-play" class="btn btn-compact btn-amber" aria-pressed="false">Play</button>
+      </div>
+      <div class="toolbar-group" role="group" aria-label="Journal and Reset">
+        <a id="btn-export" class="btn btn-compact" href="/sim/v1/journal" download="imdad-sim-journal.jsonl">Export Journal</a>
+        <button type="button" id="btn-reset-open" class="btn btn-compact btn-rust">Reset…</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+  <div id="reset-panel" class="reset-panel hidden" role="region" aria-label="Confirm simulation reset">
+    <div class="reset-panel-inner">
+      <strong>Confirm Reset</strong>
+      <span>Export the current journal before resetting if needed.</span>
+      <label>New Run ID
+        <input type="text" id="reset-run-id" value="demo2" pattern="[A-Za-z0-9_-]{1,64}">
+      </label>
+      <label>Fixture
+        <select id="reset-fixture">
+          <option value="demo">demo (5 units, 6 zones)</option>
+          <option value="stress">stress (10 ambulances A01-A10)</option>
+        </select>
+      </label>
+      <button type="button" id="btn-reset-confirm" class="btn btn-compact btn-rust">Confirm Reset</button>
+      <button type="button" id="btn-reset-cancel" class="btn btn-compact">Cancel</button>
+    </div>
+  </div>
+
+  <main id="main-content" class="main-wrap" tabindex="-1">
+    <section id="view-ops" class="ops-grid">
+      <aside class="panel col-cases" aria-label="Cases and alerts">
+        <div class="panel-head">
+          <h2>Active &amp; Closed Cases</h2>
+          <span class="mono" id="cases-count">0 cases</span>
+        </div>
+        <div id="alerts-box" class="alerts-box"></div>
+        <div id="case-list" class="case-list"></div>
+      </aside>
+
+      <section class="panel col-inspector" aria-label="Selected case inspector">
+        <div class="panel-head">
+          <h2 id="insp-title">Select a case</h2>
+          <span class="origin-badge" id="insp-origin">Offline Symbolic Policy Agent</span>
+        </div>
+        <div id="insp-body" class="insp-body">
+          <p class="muted">No case selected. Load a fixture above or stream an Urdu incident via the Python facts bridge.</p>
+        </div>
+      </section>
+
+      <aside class="panel col-fleet" aria-label="Simulated fleet and audit trace">
+        <div class="panel-head">
+          <h2>Simulated Fleet</h2>
+          <span class="mono" id="units-count">0 units</span>
+        </div>
+        <div id="fleet-list" class="fleet-list"></div>
+        <div class="panel-head sub-head">
+          <h2>Audit Trace</h2>
+          <span class="mono" id="traces-count">0 entries</span>
+        </div>
+        <div id="trace-list" class="trace-list"></div>
+      </aside>
+    </section>
+
+    <section id="view-policy" class="policy-grid hidden" aria-label="IDRL policy editor">
+      <div class="panel policy-editor-pane">
+        <div class="panel-head">
+          <h2>IDRL Policy Source</h2>
+          <div class="policy-meta">
+            <span id="pol-dirty-badge" class="chip">Clean</span>
+            <span class="mono" id="pol-active-hash">hash: —</span>
+          </div>
+        </div>
+        <div id="pol-conflict-banner" class="conflict-banner hidden" role="alert">
+          <span id="pol-conflict-msg">Active policy changed externally.</span>
+          <button type="button" id="btn-pol-reload" class="btn btn-compact btn-amber">Reload Active Metadata (Keep Draft)</button>
+        </div>
+        <label class="sr-only" for="policy-textarea">IDRL Policy Source</label>
+        <textarea id="policy-textarea" class="policy-textarea mono" spellcheck="false" rows="22"></textarea>
+        <div class="policy-actions">
+          <button type="button" id="btn-pol-validate" class="btn btn-amber">Validate</button>
+          <button type="button" id="btn-pol-activate" class="btn btn-safe" disabled>Activate Policy</button>
+          <button type="button" id="btn-pol-revert" class="btn">Revert to Active</button>
+        </div>
+      </div>
+
+      <div class="panel policy-side-pane">
+        <div class="panel-head">
+          <h2>Diagnostics &amp; AST Outline</h2>
+          <span class="mono" id="pol-rule-count">0 rules</span>
+        </div>
+        <div id="pol-diags" class="pol-diags"></div>
+        <h3 class="sub-title">Ordered Rule Precedence</h3>
+        <div id="pol-outline" class="pol-outline"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Imdad SE314 Educational Simulation — Fictional rosters, synthetic ETAs, offline symbolic IDRL engine. Not Rescue 1122 approved or connected to live dispatch.</span>
+  </footer>
+
+  <script type="module" src="/sim.js"></script>
+</body>
+</html>

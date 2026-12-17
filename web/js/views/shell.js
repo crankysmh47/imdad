@@ -148,7 +148,8 @@ export function renderShell({
         motionBtn,
         el("a", { href: "#privacy", className: "underlined-action" }, t("navPrivacy")),
         el("a", { href: "#terms", className: "underlined-action" }, t("navTerms")),
-        el("a", { href: "#credits", className: "underlined-action" }, t("navCredits"))
+        el("a", { href: "#credits", className: "underlined-action" }, t("navCredits")),
+        el("a", { href: "http://127.0.0.1:8314/", target: "_blank", rel: "noopener", className: "underlined-action" }, "IDRL Simulation")
       )
     ),
     el("div", { className: "site-footer-note" }, t("trainingDisclaimer"))

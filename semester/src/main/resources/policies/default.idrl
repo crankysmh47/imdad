@@ -1,0 +1,60 @@
+# IDRL 1.1 | SE314 simulation only | illustrative policy
+
+RULE mass_casualty_triage PRIORITY 100:
+  WHEN AFFECTED >= 3 AND (HAZARD injury IS "reported" OR TAG "medical" OR TAG "crash")
+  THEN DISPATCH "ambulance", DISPATCH "rescue", ACTION "suggest_dispatch", URGENCY "prompt_review",
+       NOTE "Mass-casualty threshold reached (>= 3 affected): request one ambulance and one rescue capability."
+
+RULE crash_with_entrapment_and_fire PRIORITY 95:
+  WHEN TAG "crash" AND HAZARD fire IS "reported" AND HAZARD trapped IS "reported"
+  THEN DISPATCH "ambulance", DISPATCH "fire", DISPATCH "rescue", ACTION "suggest_dispatch", URGENCY
+        "prompt_review",
+       NOTE "Compound vehicle crash with active fire and trapped occupants."
+
+RULE active_fire PRIORITY 90:
+  WHEN HAZARD fire IS "reported" AND EVIDENCE "hazards.fire"
+  THEN DISPATCH "fire", ACTION "suggest_dispatch", URGENCY "prompt_review"
+
+RULE reported_entrapment PRIORITY 85:
+  WHEN HAZARD trapped IS "reported" AND EVIDENCE "hazards.trapped"
+  THEN DISPATCH "rescue", ACTION "suggest_dispatch", URGENCY "prompt_review"
+
+RULE crash_with_injury PRIORITY 80:
+  WHEN TAG "crash" AND HAZARD injury IS "reported"
+  THEN DISPATCH "ambulance", ACTION "suggest_dispatch", URGENCY "prompt_review"
+
+RULE medical_emergency PRIORITY 75:
+  WHEN TAG "medical" OR (HAZARD injury IS "reported" AND NOT TAG "crash")
+  THEN DISPATCH "ambulance", ACTION "suggest_dispatch", URGENCY "prompt_review"
+
+RULE reported_collision PRIORITY 70:
+  WHEN TAG "crash" AND NOT (HAZARD injury IS "reported")
+  THEN DISPATCH "ambulance", ACTION "suggest_dispatch", URGENCY "prompt_review"
+
+RULE fire_denied_safety_guard PRIORITY 65:
+  WHEN FLAG "fire_tag_suppressed" AND HAZARD fire IS "denied"
+  THEN NOTE "Safety guard: fire tag suppressed because caller explicitly denied fire."
+
+RULE unlocated_emergency_clarify PRIORITY 60:
+  WHEN (TAG "crash" OR TAG "medical" OR TAG "fire" OR HAZARD injury IS "reported" OR HAZARD trapped IS "reported")
+       AND NOT PLACE_PRESENT
+  THEN NOTE "No landmark in report. Check pin status."
+
+RULE explicit_referral PRIORITY 40:
+  WHEN FLAG "explicit_referral" AND EVIDENCE "action"
+       AND NOT (TAG "crash" OR TAG "medical" OR HAZARD injury IS "reported"
+                OR HAZARD fire IS "reported" OR HAZARD trapped IS "reported")
+  THEN ACTION "review_referral", URGENCY "standard_review"
+
+RULE explicit_non_emergency PRIORITY 35:
+  WHEN FLAG "explicit_non_emergency" AND EVIDENCE "action"
+       AND NOT (TAG "crash" OR TAG "medical" OR HAZARD injury IS "reported"
+                OR HAZARD fire IS "reported" OR HAZARD trapped IS "reported"
+                OR FLAG "explicit_referral")
+  THEN ACTION "review_non_emergency", URGENCY "standard_review"
+
+RULE insufficient_detail PRIORITY 10:
+  WHEN NOT (TAG "crash" OR TAG "medical" OR TAG "fire"
+            OR HAZARD injury IS "reported" OR HAZARD fire IS "reported" OR HAZARD trapped IS "reported"
+            OR FLAG "explicit_referral" OR FLAG "explicit_non_emergency")
+  THEN ACTION "clarify", URGENCY "unknown"

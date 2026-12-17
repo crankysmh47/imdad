@@ -1,0 +1,43 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+title Imdad SE314 — End-to-End Closed-Loop Sequence (Failover & Stale Approval)
+
+actor Caller
+participant "Bridge\n(produce.py)" as Bridge
+participant "SimulationServer\n(/sim/v1)" as HTTP
+participant "SimulationCoordinator\n(Single Writer)" as Coord
+participant "WorkerPool\n(4 Eval Workers)" as Pool
+participant "RecursiveRouter" as Router
+participant "AtomicReference\n(WorldView)" as Pub
+
+Caller -> Bridge : Urdu turn (seq=1)
+Bridge -> Bridge : _extract_deterministic +\n_normalize_facts (offline)
+Bridge -> HTTP : POST /sim/v1/events (facts)
+HTTP -> Coord : submit(facts)
+Coord -> Pool : evaluate cases (5s barrier)
+Pool --> Coord : Decision(SUGGEST_DISPATCH, [ambulance])
+alt barrier timeout or worker exception
+  Coord -> HTTP : 503 CYCLE_TIMEOUT (discard candidate)
+else planning succeeds
+  Coord -> Coord : ExecutionGate -> UNCONFIRMED_PIN
+  Coord -> Pub : publish(NEEDS_PIN, 0 holds)
+  Coord --> HTTP : 200 Receipt
+end
+
+HTTP -> Coord : POST /events (pin RWP confirmed=true)
+Coord -> Pool : triage + rank
+Pool -> Router : DFS full component from RWP
+Router --> Pool : [RWP-A1 (240s), SAD-A2 (360s), ISB-A3 (720s)]
+Coord -> Pub : publish(HELD RWP-A1, gen=2)
+
+HTTP -> Coord : POST /events (RWP-A1 serviceable=false)
+Coord -> Coord : MonitorAgent UNIT_LOST -> release RWP-A1
+Coord -> Pool : re-evaluate open cases
+Pool -> Router : DFS component
+Router --> Pool : [SAD-A2 (360s), ISB-A3 (720s)]
+Coord -> Pub : publish(HELD SAD-A2, gen=3)
+
+HTTP -> Coord : POST /events (approve old gen=2)
+Coord --> HTTP : 409 STALE_GENERATION (no mutation)
+@enduml

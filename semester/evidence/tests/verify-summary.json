@@ -1,0 +1,21 @@
+﻿{
+    "mode":  "offline",
+    "javaVersion":  "JDK 25.0.2",
+    "passedChecks":  [
+                         "mvnw clean verify (37 Java tests with -ea, JaCoCo, shaded JAR)",
+                         "mvnw javadoc:javadoc (doclint=all)",
+                         "pytest semester/bridge (7 Python bridge and bug-sprint tests)",
+                         "checks/smoke.py",
+                         "checks/location.py",
+                         "checks/next_release.py",
+                         "backend/verify.py",
+                         "node --test web/tests/run_tests.mjs",
+                         "ephemeral JAR smoke + bridge urdu + headless journal replay"
+                     ],
+    "excludedChecks":  [
+                           {
+                               "name":  "backend/benchmark_live.py",
+                               "reason":  "Requires external Groq API keys and live network access (excluded in offline verification)"
+                           }
+                       ]
+}

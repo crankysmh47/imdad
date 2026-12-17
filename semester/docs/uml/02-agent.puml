@@ -1,0 +1,84 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+title Imdad SE314 — Single-Writer Coordinator & Four Agent Roles
+
+package pk.edu.imdad.agent {
+  class SimulationCoordinator {
+    - queue : BlockingQueue<Command>
+    - workerPool : ThreadPoolExecutor
+    - coordinatorThread : Thread
+    - publishedView : AtomicReference<WorldView>
+    - state : DispatchState
+    - catalog : PolicyCatalog
+    - journal : EventJournal
+    - zoneGraph : ZoneGraph
+    + submit(event : EventEnvelope) : Receipt
+    + submitBatch(runId : String, batchId : String, events : List<EventEnvelope>) : Receipt
+    + replace(policy : CompiledPolicy, expectedHash : String) : Receipt
+    + snapshot() : WorldView
+    + close() : void
+  }
+
+  class TriageAgent {
+    - evaluator : Evaluator
+    + evaluate(policy : CompiledPolicy, facts : Facts, revision : long) : Decision
+    + highestResourcePriority(decision : Decision, policy : CompiledPolicy) : int
+  }
+
+  class AllocationAgent {
+    - router : RecursiveRouter
+    + rankCandidates(graph : ZoneGraphView, world : WorldView, zoneId : String, cap : Capability) : List<Candidate>
+  }
+
+  class MonitorAgent {
+    + {static} HOLD_TTL_SECONDS : long = 120
+  }
+
+  class EscalationAgent {
+    + {static} SHORTAGE_ESCALATION_SECONDS : long = 60
+  }
+}
+
+package pk.edu.imdad.model {
+  interface EventPayload <<sealed>>
+  class FactsPayload
+  class PinPayload
+  class AvailabilityPayload
+  class TickPayload
+  class ApprovePayload
+  class ClosePayload
+  class RetryPayload
+  class EventEnvelope <<record>>
+  class WorldView <<record>>
+}
+
+package pk.edu.imdad.state {
+  class PolicyCatalog
+  class EventJournal
+}
+
+package pk.edu.imdad.sim {
+  class RecursiveRouter
+}
+
+EventPayload <|.. FactsPayload
+EventPayload <|.. PinPayload
+EventPayload <|.. AvailabilityPayload
+EventPayload <|.. TickPayload
+EventPayload <|.. ApprovePayload
+EventPayload <|.. ClosePayload
+EventPayload <|.. RetryPayload
+
+EventEnvelope "1" *-- "1" EventPayload
+SimulationCoordinator "1" *-- "1" TriageAgent
+SimulationCoordinator "1" *-- "1" AllocationAgent
+SimulationCoordinator "1" *-- "1" MonitorAgent
+SimulationCoordinator "1" *-- "1" EscalationAgent
+SimulationCoordinator "1" *-- "1" PolicyCatalog
+SimulationCoordinator "1" *-- "1" EventJournal
+SimulationCoordinator --> WorldView : publishes atomically >
+AllocationAgent --> RecursiveRouter : uses >
+TriageAgent --> WorldView : reads immutable >
+AllocationAgent --> WorldView : reads immutable >
+@enduml

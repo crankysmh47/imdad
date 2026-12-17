@@ -1,0 +1,9 @@
+{
+  "runId": "demo1",
+  "eventId": "e3",
+  "type": "availability",
+  "data": {
+    "unitId": "RWP-A1",
+    "serviceable": false
+  }
+}

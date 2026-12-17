@@ -1,0 +1,18 @@
+# SE314 Rubric Evidence Index
+
+| Criterion | Weight | Status | Repo Paths & Symbols | Verification Command & Observed Result | Commit SHA |
+|---|---:|---|---|---|---|
+| Idea and brainstorming | 10% | Documented (LMS receipt optional) | `semester/evidence/reviews/idea-proposal.md`, `semester/evidence/reviews/alternatives-considered.md` | Documents ClassroomTwin initial proposal, `2026-11-22` exploratory notes, and pivot to `crankysmh47/imdad`. | — |
+| Architecture & immutability | 15% | Complete | `semester/docs/uml/*.{puml,svg}`, `semester/src/main/java/pk/edu/imdad/model/*`, `AdtInvariantsAndRepExposureTest.java` | `.\mvnw.cmd clean verify javadoc:javadoc` — 37/37 passed, Javadoc `doclint=all` passed. | `ebaa040`, `9100916` |
+| Testing & assertions | 10% | Complete | `semester/docs/testing.md`, `AssertionsEnabledTest.java`, `semester/bridge/test_bug_sprint.py`, `semester/docs/bugs/{B01,B02}.md` | Failing-first commits (`f937686`, `45c5d34`, `40bfe15`, `25b2750`, `f5110cc`, `8d1217f`, `b49fd55`); `-ea` (37/37) & no-`-ea` (36/36); 2 reproduced bug fixes. | `b6a582c`, `933fa87` |
+| ADTs & invariants | 15% | Complete | `ZoneGraph`, `DispatchState`, `PolicyCatalog`, `EventJournal`, `AdtInvariantsAndRepExposureTest.java` | Every public ADT method asserts `checkRep()` on entry & `finally` exit; reflection whitebox tests prove invariant corruption fails `checkRep()`. | `9100916` |
+| Grammar & AST | 10% | Complete | `Idrl.g4`, `IdrlCompiler`, `IdrlEvaluator`, `ExecutionGate`, `assignment2.idrl`, `default.idrl`, `IdrlCompilerTest`, `IdrlEvaluatorTest`, `IdrlGoldenTracesTest` | 14/14 IDRL compiler, semantics, gate & 10-case golden trace tests passed (`Idrl` 94.0% JaCoCo line coverage). | `4c2c049` |
+| Concurrency & team Git | 10% | Complete | `SimulationCoordinator`, `ContentionAndReplayTest`, `StressRunner`, `ReplayRunner`, `stress-summary.{json,md}`, `semester/evidence/reviews/peer-reviews.md` | 100-case batch + 100-thread race + 4-worker `CyclicBarrier` overlap + `{1,2,4,8}` × 20 stress sweep (0 invariant failures); journal replay digest matches; peer review recorded by `@crankysmh47`. | `42c69bd` |
+| Documentation | 10% | Complete | `semester/README.md`, `semester/docs/{upgrade-plan,decisions,architecture,contracts,idrl,testing,concurrency,provenance,demo,rubric,submission}.md`, PlantUML SVGs | Crosswalk, ADRs, AF/RI register, error examples, and limitations documented; PlantUML 5/5 SVGs rendered. | Part 6 docs commit |
+| Demo & viva | 10% | Ready (Live Viva Pending) | `semester/docs/demo.md`, `semester/evidence/demo/{run.jsonl,sim-stress-contention.png,existing-after-index.html}`, `semester/scripts/{verify,start,stress,replay}.{ps1,sh}` | Headless E2E (`EndToEndOfflineTest`), browser UI verification (`1366x768`, `1920x1080`, `390x844`), 8-cycle `run.jsonl` replay (`sha256=055560ad...`). | `3f96341`, `42c69bd`, Part 6 evidence commit |
+
+## Cross-Cutting Topic Mapping
+- **Recursion:** `pk.edu.imdad.sim.RecursiveRouter.visit` searches the entire connected component of `ZoneGraph` (`O(V+E+U)`, bounded depth `<= V+1`, verified by `ZoneGraphAndRouterTest`).
+- **Telemetry & Audit:** `EventJournal`, `Trace`, `GET /sim/v1/state`, `GET /sim/v1/journal`, and right-column trace panel in `sim.js`.
+- **Message Passing:** `SimulationCoordinator` bounded `ArrayBlockingQueue<>(512)` of sealed `Command` records with `CompletableFuture` responses and `AtomicReference<WorldView>` publication.
+- **Dynamic AST Execution & Live Reload:** `IdrlCompiler` compiles candidate policies off-coordinator; `PolicyCatalog.activate` atomically swaps policies on matching `expectedHash` and triggers reevaluation of all open cases (`HttpApiIntegrationTest`, `EndToEndOfflineTest`).

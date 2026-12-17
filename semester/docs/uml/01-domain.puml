@@ -1,0 +1,114 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+skinparam linetype ortho
+title Imdad SE314 — Domain Model
+
+package pk.edu.imdad.state {
+  class DispatchState {
+    - ownerThread : Thread
+    - cases : TreeMap<String, CaseState>
+    - units : TreeMap<String, UnitState>
+    - bindings : TreeMap<String, Binding>
+    - now : long
+    - seq : long
+    - cycleId : long
+    - checkRep() : boolean
+    + copyForCurrentThread() : DispatchState
+    + unitSnapshots() : List<UnitSnapshot>
+    + caseSnapshots() : List<CaseSnapshot>
+    + bindingSnapshots() : List<Binding>
+    + applyFacts(...) : List<String>
+    + applyPin(...) : List<String>
+    + applyAvailability(...) : Binding
+    + applyApprove(...) : Binding
+    + applyClose(...) : List<String>
+    + advanceClock(seconds : int, threshold : long) : List<DeadlineOutcome>
+  }
+
+  class CaseState {
+    + caseId : String
+    + revision : long
+    + generation : long
+    + closed : boolean
+    + paused : boolean
+    + manualReview : boolean
+  }
+
+  class UnitState {
+    + id : String
+    + homeZone : String
+    + capability : Capability
+    + serviceable : boolean
+  }
+}
+
+package pk.edu.imdad.model {
+  class Facts <<record>> {
+    + tags : Set<Tag>
+    + hazards : Map<Hazard, HazardStatus>
+    + affected : Integer
+    + placeText : String
+    + evidenceFields : Set<String>
+    + flags : Set<Flag>
+  }
+
+  class Pin <<record>> {
+    + zoneId : String
+    + lon : double
+    + lat : double
+    + confirmed : boolean
+  }
+
+  class Decision <<record>> {
+    + action : Action
+    + urgency : Urgency
+    + resources : List<Capability>
+    + rules : List<String>
+    + notes : List<String>
+    + policyHash : String
+    + factsRevision : long
+  }
+
+  class Binding <<record>> {
+    + id : String
+    + caseId : String
+    + unitId : String
+    + capability : Capability
+    + stage : BindingStage
+    + createdAt : long
+    + expiresAt : Long
+    + etaSeconds : int
+  }
+}
+
+package pk.edu.imdad.sim {
+  class ZoneGraph {
+    - zones : TreeSet<String>
+    - adjacency : TreeMap<String, TreeSet<String>>
+    - etaMatrix : TreeMap<String, TreeMap<String, Integer>>
+    - checkRep() : boolean
+    + snapshot() : ZoneGraphView
+    + containsZone(zoneId : String) : boolean
+  }
+
+  class Zone <<conceptual>> {
+    + zoneId : String
+    + neighbors : Set<String>
+  }
+}
+
+DispatchState "1" *-- "0..*" CaseState : owns >
+DispatchState "1" *-- "0..*" UnitState : owns >
+DispatchState "1" *-- "0..*" Binding : owns >
+
+CaseState "1" *-- "1" Facts : owns >
+CaseState "1" *-- "0..1" Pin : optional >
+CaseState "1" *-- "0..1" Decision : optional >
+
+Binding "0..*" --> "1" CaseState : references >
+Binding "0..1" --> "1" UnitState : claims exclusively >
+
+ZoneGraph "1" o-- "1..64" Zone : aggregates >
+Zone "0..*" -- "0..*" Zone : symmetric adjacency
+@enduml

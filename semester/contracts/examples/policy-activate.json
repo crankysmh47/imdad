@@ -1,0 +1,6 @@
+{
+  "runId": "demo1",
+  "eventId": "pol-1",
+  "source": "RULE demo_rule PRIORITY 50: WHEN TAG \"crash\" THEN DISPATCH \"ambulance\", ACTION \"suggest_dispatch\", URGENCY \"prompt_review\"",
+  "expectedHash": "0000000000000000000000000000000000000000000000000000000000000000"
+}

@@ -1,0 +1,15 @@
+{
+  "runId": "demo1",
+  "eventId": "e1",
+  "type": "facts",
+  "caseId": "C1",
+  "revision": 1,
+  "data": {
+    "tags": ["crash"],
+    "hazards": { "injury": "reported", "fire": "unknown", "trapped": "unknown" },
+    "affected": 1,
+    "placeText": "مری روڈ",
+    "evidenceFields": ["tags.crash", "hazards.injury", "affected", "place_text"],
+    "flags": []
+  }
+}
